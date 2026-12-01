@@ -275,7 +275,7 @@ export default function App() {
 
   if (!configurado) return comConexao(<AmbienteSemBanco motivo={ambienteSupabase} />);
   if (s.carregando) return comConexao(<Carregando texto="Abrindo o ZiisTec" />);
-  if (s.recuperandoSenha && s.sessaoAuth) return comConexao(<NovaSenha aoConcluir={s.finalizarRecuperacaoSenha} />);
+  if (s.recuperandoSenha && s.sessaoAuth) return comConexao(<NovaSenha aoConcluir={s.finalizarRecuperacaoSenha} aoCancelar={s.cancelarRecuperacaoSenha} />);
   if (!s.sessaoAuth) return comConexao(<Login />);
 
   if (s.erro) {

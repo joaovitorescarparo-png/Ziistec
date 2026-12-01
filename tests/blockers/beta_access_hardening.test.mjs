@@ -9,6 +9,7 @@ import { googleAuthHabilitado, seloBetaAtivo } from '../../src/lib/betaFlags.js'
 import * as formDrafts from '../../src/lib/formDrafts.js';
 import * as recursosV2 from '../../src/lib/recursosV2.js';
 import * as unsavedChanges from '../../src/lib/unsavedChanges.js';
+import * as authFluxo from '../../src/lib/authFluxo.js';
 
 const read = path => fs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -66,11 +67,11 @@ function authStore(session) {
   return { supabase, signOutCalls, get stored() { return stored; } };
 }
 function sessao(store, env) {
-  const h = harness('src/lib/useSessao.js', { './supabase': { supabase: store.supabase, mensagemErro: e => String(e?.message || e) }, './formDrafts': formDrafts }, env);
+  const h = harness('src/lib/useSessao.js', { './supabase': { supabase: store.supabase, mensagemErro: e => String(e?.message || e), retornoAuthInicial: { tipo: null, temTokens: false, erro: null } }, './formDrafts': formDrafts, './authFluxo': authFluxo }, env);
   return () => h.render(h.exports.useSessao);
 }
 
-test('Sair da conta usa o sair() real: signOut global, tenant local limpo e refresh não restaura a sessão', async () => {
+test('Sair da conta usa o sair() real: signOut local deste aparelho, tenant local limpo e refresh não restaura a sessão', async () => {
   const store = authStore({ user: { id: 'owner-1' } });
   const env = browser();
   const render = sessao(store, env);
@@ -80,7 +81,10 @@ test('Sair da conta usa o sair() real: signOut global, tenant local limpo e refr
   await s.sair();
   s = render();
   assert.equal(store.signOutCalls.length, 1);
-  assert.deepEqual(store.signOutCalls[0], [], 'signOut sem scope local: o refresh token é revogado e o storage limpo');
+  // Escopo "local": revoga no servidor o refresh token DESTA sessão e limpa o storage deste navegador, sem derrubar
+  // o celular quando o notebook sai (sessões independentes por aparelho). Revogar todos os aparelhos fica para a troca de senha.
+  assert.equal(store.signOutCalls[0].length, 1);
+  assert.equal(store.signOutCalls[0][0]?.scope, 'local', 'Sair encerra e revoga só a sessão deste aparelho');
   assert.deepEqual(env.removed, ['ziistec_empresa_id']);
   assert.equal(s.sessaoAuth, null);
   assert.equal(s.perfil, null); assert.equal(s.empresaId, null); assert.equal(s.assinatura, null);
@@ -211,7 +215,8 @@ function login(flag, signUpCalls = []) {
   const supabase = { auth: { signUp: async (args) => { signUpCalls.push(args); return { data: { session: null }, error: null }; },
     signInWithPassword: async () => ({ error: null }), signInWithOAuth: async () => ({ error: null }) } };
   return harness('src/screens/Login.jsx', {
-    '../lib/supabase': { supabase, mensagemErro: e => String(e?.message || e), configurado: true },
+    '../lib/supabase': { supabase, mensagemErro: e => String(e?.message || e), configurado: true, retornoAuthInicial: { tipo: null, temTokens: false, erro: null }, verificarProvedorAuth: async () => 'ativo' },
+    '../lib/authFluxo': authFluxo,
     '../lib/authRedirect': { redirectAuthAtual: () => 'https://beta.ziistec.com/' },
     '../components/ZiisTecBrand': { ZiisTecAppMark: () => null },
     '../lib/betaFlags': { googleAuthHabilitado: () => flag },

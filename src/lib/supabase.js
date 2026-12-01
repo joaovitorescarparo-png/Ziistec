@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { reportarErro } from "./observabilidade";
 import { resolverConfigSupabase } from "./supabaseConfig";
+import { lerRetornoAuth, urlSemRetornoAuth } from "./authFluxo";
 
 /*
   Separação de ambientes:
@@ -31,11 +32,47 @@ const runtimeConfig = resolverConfigSupabase({
 export const ambienteSupabase = runtimeConfig.origem;
 export const configurado = runtimeConfig.configurado;
 
+/* Retorno do Auth na URL (link do e-mail ou volta do Google), lido ANTES de criar o cliente: o cliente
+   consome os tokens do #hash de forma assíncrona e, quando o link vem com erro (expirado, já usado),
+   não limpa a URL nem avisa a tela. Aqui o erro é guardado para a tela de login e a URL é limpa na hora. */
+export const retornoAuthInicial = typeof window !== "undefined"
+  ? lerRetornoAuth(window.location.href)
+  : { tipo: null, temTokens: false, erro: null };
+if (retornoAuthInicial.erro && typeof window !== "undefined") {
+  const limpa = urlSemRetornoAuth(window.location.href);
+  if (limpa) window.history.replaceState(window.history.state, "", limpa);
+}
+
+/*
+  Sessão persistente por aparelho: o Supabase guarda a sessão no localStorage deste navegador e renova o
+  token sozinho (autoRefreshToken). Fechar a aba ou o navegador não desloga; sair, revogar ou desativar sim.
+  flowType "implicit" (o padrão desta versão, aqui explícito): o link de recuperação e o de convite podem ser
+  abertos em outro aparelho ou navegador (pedido no notebook, aberto no celular). No PKCE o link só funciona
+  no mesmo navegador que pediu, porque o code_verifier fica guardado nele.
+*/
 export const supabase = configurado
   ? createClient(runtimeConfig.url, runtimeConfig.anonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" },
     })
   : null;
+
+/* Consulta pública do Auth (/auth/v1/settings) para saber se um provedor está ligado ANTES de sair do app:
+   com o Google desligado no Supabase o navegador iria para uma página de erro em JSON.
+   Devolve "ativo", "inativo" ou "sem_resposta". */
+export async function verificarProvedorAuth(provedor) {
+  if (!configurado) return "sem_resposta";
+  try {
+    const r = await fetch(`${runtimeConfig.url}/auth/v1/settings`, {
+      headers: { apikey: runtimeConfig.anonKey },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) return "sem_resposta";
+    const dados = await r.json();
+    return dados?.external?.[provedor] === true ? "ativo" : "inativo";
+  } catch {
+    return "sem_resposta";
+  }
+}
 
 /* Traduz erro do Postgres/PostgREST em algo que o prestador entenda.
    Nunca devolvemos "erro desconhecido" nem escondemos falha. */
@@ -56,8 +93,12 @@ export function mensagemErro(erro) {
   if (texto.includes("Email not confirmed")) return "Confirme seu e-mail antes de entrar.";
   if (texto.includes("User already registered")) return "Já existe uma conta com esse e-mail.";
   if (texto.includes("Password should be")) return "A senha precisa ter ao menos 6 caracteres.";
-  if (texto.includes("Failed to fetch") || texto.includes("NetworkError")) {
-    return "Sem conexão com o servidor. Verifique sua internet.";
+  if (erro.name === "AuthRetryableFetchError" || /Failed to fetch|NetworkError|Load failed/.test(texto)) {
+    // "Sem internet" só quando o aparelho está de fato offline; online, a falha é do servidor/configuração.
+    const online = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+    return online
+      ? "Não foi possível falar com o servidor agora. Tente novamente em instantes."
+      : "Você está sem internet. Verifique a conexão e tente novamente.";
   }
 
   /* Erros estruturais do PostgREST/Postgres não devem chegar ao prestador com

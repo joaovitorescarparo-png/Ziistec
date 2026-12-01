@@ -98,7 +98,9 @@ test('RC-1A auth branding matches the official app mark and signup feedback stay
   assert.match(login,/Se o cadastro puder ser concluído, enviaremos as instruções para este e-mail\./);
   assert.match(login,/Se você já possui uma conta, entre normalmente ou use a recuperação de senha\./);
   assert.doesNotMatch(login,/Conta criada\. Confirme o e-mail oficial da ZiisTec/);
-  assert.match(login,/Se existir uma conta com esse e-mail, enviaremos as instruções de recuperação\./);
+  // A confirmação neutra da recuperação vive em authFluxo.js e é a única resposta do Login a um pedido que chegou ao servidor.
+  assert.match(read('src/lib/authFluxo.js'),/MENSAGEM_RECUPERACAO_NEUTRA =\s*"Se existir uma conta com esse e-mail, enviaremos as instruções de recuperação\./);
+  assert.match(login,/setAviso\(MENSAGEM_RECUPERACAO_NEUTRA\)/);
 });
 
 test('RC-1A normal dev, build and verify lifecycles do not materialize tracked source',()=>{

@@ -1,6 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase, mensagemErro } from "./supabase";
+import { supabase, mensagemErro, retornoAuthInicial } from "./supabase";
 import { purgeDrafts } from "./formDrafts";
+import { AVISO_LOGIN_CHAVE, RECUPERACAO_CHAVE } from "./authFluxo";
+
+const sessao = () => { try { return window.sessionStorage; } catch { return null; } };
+const marcarRecuperacao = (ativa) => {
+  try { if (ativa) sessao()?.setItem(RECUPERACAO_CHAVE, "1"); else sessao()?.removeItem(RECUPERACAO_CHAVE); } catch { /* armazenamento indisponível */ }
+};
+const avisarLogin = (chave) => { try { sessao()?.setItem(AVISO_LOGIN_CHAVE, chave); } catch { /* armazenamento indisponível */ } };
+/* O link de recuperação abre o app já com sessão: a tela de nova senha precisa sobreviver a um recarregamento. */
+const recuperacaoInicial = () => {
+  if (retornoAuthInicial?.tipo === "recovery" && retornoAuthInicial?.temTokens) return true;
+  try { return sessao()?.getItem(RECUPERACAO_CHAVE) === "1"; } catch { return false; }
+};
+/* Caches locais com dados da empresa (fichas da Central Técnica) saem junto com a sessão. */
+const limparCachesDaEmpresa = () => {
+  try {
+    const chaves = [];
+    for (let i = 0; i < (localStorage.length || 0); i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("ztct:")) chaves.push(k);
+    }
+    chaves.forEach((k) => localStorage.removeItem(k));
+  } catch { /* armazenamento indisponível */ }
+};
 
 /* Fonte de verdade da sessão é o Supabase Auth.
    Papel e empresa vêm de company_members — nunca de constante local. */
@@ -8,7 +31,7 @@ export function useSessao() {
   const [carregando, setCarregando] = useState(true);
   const [trocandoEmpresa, setTrocandoEmpresa] = useState(false);
   const [sessaoAuth, setSessaoAuth] = useState(null);
-  const [recuperandoSenha, setRecuperandoSenha] = useState(false);
+  const [recuperandoSenha, setRecuperandoSenha] = useState(recuperacaoInicial);
   const [perfil, setPerfil] = useState(null);
   const [membresias, setMembresias] = useState([]);
   const [empresaId, setEmpresaId] = useState(null);
@@ -32,14 +55,18 @@ export function useSessao() {
 
   useEffect(() => {
     if (!supabase) { setCarregando(false); return; }
+    // Enquanto o Auth restaura a sessão salva (ou processa o link do e-mail), o App mostra "Abrindo o ZiisTec":
+    // a tela de login só aparece depois que se sabe que não há sessão.
     supabase.auth.getSession().then(({ data }) => {
-      setSessaoAuth(data.session || null);
-      setCarregando(false);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((evento, sessao) => {
-      if (evento === "PASSWORD_RECOVERY") setRecuperandoSenha(true);
-      setSessaoAuth(sessao || null);
-      if (!sessao) { setRecuperandoSenha(false); limpar(); }
+      setSessaoAuth(data?.session || null);
+    }).catch(() => {
+      setSessaoAuth(null);
+    }).finally(() => setCarregando(false));
+    const { data: sub } = supabase.auth.onAuthStateChange((evento, novaSessao) => {
+      if (evento === "PASSWORD_RECOVERY") { marcarRecuperacao(true); setRecuperandoSenha(true); }
+      setSessaoAuth(novaSessao || null);
+      // Sessão encerrada aqui, em outra aba, revogada no servidor ou refresh recusado: volta ao login sem dados antigos.
+      if (!novaSessao) { marcarRecuperacao(false); setRecuperandoSenha(false); limpar(); }
     });
     return () => sub.subscription.unsubscribe();
   }, [limpar]);
@@ -192,22 +219,35 @@ export function useSessao() {
 
   const membresiaAtual = membresias.find((m) => m.company_id === empresaId) || null;
 
-  const sair = useCallback(async () => {
-    await supabase?.auth.signOut();
+  const encerrar = useCallback(async (scope, aviso) => {
+    // O Supabase remove a sessão deste navegador mesmo quando a revogação no servidor falha por rede.
+    try { await supabase?.auth.signOut({ scope }); } catch { /* a limpeza local abaixo acontece de qualquer forma */ }
     localStorage.removeItem("ziistec_empresa_id");
+    limparCachesDaEmpresa();
     purgeDrafts();
+    marcarRecuperacao(false);
+    if (aviso) avisarLogin(aviso);
     setRecuperandoSenha(false);
+    setSessaoAuth(null);
     limpar();
   }, [limpar]);
 
+  /* Sair: encerra e revoga só a sessão DESTE aparelho (escopo "local"). Celular e notebook têm sessões
+     independentes; sair no notebook não derruba o celular. */
+  const sair = useCallback(() => encerrar("local"), [encerrar]);
+
+  /* Senha trocada pelo link de recuperação: quem pediu recuperação pode ter tido a senha exposta, então
+     todas as sessões da conta são revogadas (escopo "global") e a pessoa entra de novo com a senha nova. */
   const finalizarRecuperacaoSenha = useCallback(async () => {
-    await supabase?.auth.signOut();
-    localStorage.removeItem("ziistec_empresa_id");
-    purgeDrafts();
-    setRecuperandoSenha(false);
-    limpar();
+    await encerrar("global", "senha_alterada");
     window.history.replaceState({}, "", "/");
-  }, [limpar]);
+  }, [encerrar]);
+
+  /* Link expirou no meio da troca (ou a pessoa desistiu): encerra a sessão de recuperação e volta ao pedido de link. */
+  const cancelarRecuperacaoSenha = useCallback(async (aviso = "pedir_novo_link") => {
+    await encerrar("local", aviso);
+    window.history.replaceState({}, "", "/");
+  }, [encerrar]);
 
   return {
     carregando, trocandoEmpresa, sessaoAuth, recuperandoSenha, perfil, membresias, membresiaAtual,
@@ -218,6 +258,7 @@ export function useSessao() {
     trocarEmpresa,
     recarregar: carregarContexto,
     finalizarRecuperacaoSenha,
+    cancelarRecuperacaoSenha,
     sair,
   };
 }

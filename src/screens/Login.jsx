@@ -1,8 +1,12 @@
-import React, { useState } from "react";
-import { supabase, mensagemErro, configurado } from "../lib/supabase";
+import React, { useEffect, useRef, useState } from "react";
+import { supabase, mensagemErro, configurado, retornoAuthInicial, verificarProvedorAuth } from "../lib/supabase";
 import { redirectAuthAtual } from "../lib/authRedirect";
 import { ZiisTecAppMark } from "../components/ZiisTecBrand";
 import { googleAuthHabilitado } from "../lib/betaFlags";
+import {
+  AVISOS_LOGIN, AVISO_LOGIN_CHAVE, MENSAGEM_RECUPERACAO_NEUTRA, RECUPERACAO_INTERVALO_S,
+  ehFalhaDeRede, mensagemErroAuth, mensagemRetornoAuth,
+} from "../lib/authFluxo";
 
 const anel = "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50";
 const campo = "w-full rounded-xl bg-white ring-1 ring-slate-200 px-3.5 py-3 text-[15px] text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-600";
@@ -30,14 +34,40 @@ const Campo = ({ label, children, dica }) => (
   </label>
 );
 
+const online = () => (typeof navigator === "undefined" ? true : navigator.onLine !== false);
+
+/* O erro do link (URL) e o aviso pós-troca de senha aparecem uma vez só por carregamento da página. */
+let retornoDaUrlMostrado = false;
+function estadoInicial() {
+  const erroLink = !retornoDaUrlMostrado ? mensagemRetornoAuth(retornoAuthInicial?.erro) : null;
+  if (erroLink) {
+    const linkDeEmail = retornoAuthInicial?.erro?.codigo === "otp_expired" || retornoAuthInicial?.erro?.erro === "access_denied";
+    return { modo: linkDeEmail ? "recuperar" : "entrar", erro: erroLink, aviso: null };
+  }
+  let chave = null;
+  try { chave = typeof window !== "undefined" ? window.sessionStorage.getItem(AVISO_LOGIN_CHAVE) : null; } catch { chave = null; }
+  const aviso = chave ? AVISOS_LOGIN[chave] : null;
+  if (aviso?.tipo === "alert") return { modo: "recuperar", erro: aviso.texto, aviso: null };
+  return { modo: "entrar", erro: null, aviso: aviso?.texto || null };
+}
+
 export default function Login() {
-  const [modo, setModo] = useState("entrar");
+  const [inicial] = useState(estadoInicial);
+  const [modo, setModo] = useState(inicial.modo);
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [nome, setNome] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  const [erro, setErro] = useState(null);
-  const [aviso, setAviso] = useState(null);
+  const [erro, setErro] = useState(inicial.erro);
+  const [aviso, setAviso] = useState(inicial.aviso);
+  const ultimoPedido = useRef(0);
+
+  useEffect(() => {
+    retornoDaUrlMostrado = true;
+    try { if (typeof window !== "undefined") window.sessionStorage.removeItem(AVISO_LOGIN_CHAVE); } catch { /* armazenamento indisponível */ }
+  }, []);
+
+  const trocarModo = (novo) => { setModo(novo); setErro(null); setAviso(null); };
 
   const redirectSeguro = () => {
     const redirectTo = redirectAuthAtual();
@@ -47,9 +77,10 @@ export default function Login() {
 
   const entrar = async () => {
     if (!email.trim() || !senha) return;
-    setOcupado(true); setErro(null);
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha });
-    if (error) setErro(mensagemErro(error));
+    setOcupado(true); setErro(null); setAviso(null);
+    let error = null;
+    try { ({ error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha })); } catch (e) { error = e; }
+    if (error) setErro(mensagemErroAuth(error, { contexto: "entrar", online: online() }));
     setOcupado(false);
   };
 
@@ -71,24 +102,46 @@ export default function Login() {
   };
 
   const google = async () => {
-    setOcupado(true); setErro(null);
+    setOcupado(true); setErro(null); setAviso(null);
     const redirectTo = redirectSeguro();
     if (!redirectTo) { setOcupado(false); return; }
+    // Com o Google desligado no Supabase o navegador cairia numa página de erro em JSON: confere antes.
+    const provedor = await verificarProvedorAuth("google");
+    if (provedor !== "ativo") {
+      setErro(provedor === "inativo"
+        ? "O login com Google ainda não está disponível. Entre com e-mail e senha."
+        : mensagemErroAuth({ name: "AuthRetryableFetchError" }, { contexto: "google", online: online() }));
+      setOcupado(false);
+      return;
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google", options: { redirectTo },
     });
-    if (error) setErro(mensagemErro(error));
-    setOcupado(false);
+    // Sem erro o navegador já está indo para o Google: o botão continua em "Aguarde…".
+    if (error) { setErro(mensagemErroAuth(error, { contexto: "google", online: online() })); setOcupado(false); }
   };
 
+  /* Recuperação: a resposta é sempre a mesma confirmação neutra (não revela se o e-mail tem conta).
+     Só falha de rede aparece como erro, porque aí o pedido nem chegou ao servidor. */
   const recuperar = async () => {
-    if (!email.trim()) { setErro("Informe seu e-mail para receber o link."); return; }
+    const alvo = email.trim();
+    if (!alvo) { setErro("Informe o e-mail da sua conta."); return; }
+    const restante = Math.ceil((ultimoPedido.current + RECUPERACAO_INTERVALO_S * 1000 - Date.now()) / 1000);
+    if (ultimoPedido.current && restante > 0) {
+      setErro(null);
+      setAviso(`${MENSAGEM_RECUPERACAO_NEUTRA} Você pode pedir outro link em ${restante} s.`);
+      return;
+    }
     setErro(null); setAviso(null);
     const redirectTo = redirectSeguro();
     if (!redirectTo) return;
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
-    if (error) setErro(mensagemErro(error));
-    else setAviso("Se existir uma conta com esse e-mail, enviaremos as instruções de recuperação.");
+    setOcupado(true);
+    let error = null;
+    try { ({ error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo })); } catch (e) { error = e; }
+    setOcupado(false);
+    if (error && ehFalhaDeRede(error)) { setErro(mensagemErroAuth(error, { contexto: "recuperar", online: online() })); return; }
+    ultimoPedido.current = Date.now();
+    setAviso(MENSAGEM_RECUPERACAO_NEUTRA);
   };
 
   if (!configurado) {
@@ -110,9 +163,50 @@ export default function Login() {
   }
 
   const criando = modo === "criar";
+  const recuperando = modo === "recuperar";
   /* BETA ACCESS · Google fica oculto até o provedor ser habilitado (VITE_ENABLE_GOOGLE_AUTH=true). */
   const googleAtivo = googleAuthHabilitado();
   const pronto = email.trim() && (criando ? senha.length >= 8 && nome.trim() : Boolean(senha));
+  const campoEmail = (
+    <Campo label="E-mail">
+      <input className={campo} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" maxLength={320}
+        onKeyDown={(e) => e.key === "Enter" && recuperando && email.trim() && !ocupado && recuperar()} />
+    </Campo>
+  );
+  const mensagens = (
+    <>
+      {erro && <p role="alert" className="text-[13px] text-rose-700 bg-rose-50 ring-1 ring-rose-200/70 rounded-xl px-3.5 py-3">{erro}</p>}
+      {aviso && <p role="status" className="text-[13px] text-teal-900 bg-teal-50 ring-1 ring-teal-200/70 rounded-xl px-3.5 py-3">{aviso}</p>}
+    </>
+  );
+
+  if (recuperando) {
+    return (
+      <div className="min-h-[100dvh] bg-slate-50 flex items-start sm:items-center justify-center px-4 py-6 sm:py-10 font-sans antialiased overflow-x-hidden">
+        <div className="w-full max-w-md">
+          <div className="text-center mb-6 sm:mb-8">
+            <ZiisTecAppMark className="mx-auto mb-5" />
+            <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Recuperar acesso</h1>
+            <p className="text-[14px] text-slate-500 mt-1.5">Informe o e-mail da sua conta. Vamos enviar um link para você criar uma nova senha.</p>
+          </div>
+          <div className="bg-white rounded-2xl ring-1 ring-slate-200/70 p-5 sm:p-6 space-y-4">
+            {campoEmail}
+            {mensagens}
+            <Botao className="w-full" disabled={!email.trim() || ocupado} onClick={recuperar}>
+              {ocupado ? "Enviando…" : aviso ? "Enviar novo link" : "Enviar link de recuperação"}
+            </Botao>
+            <p className="text-[12.5px] text-slate-500 leading-relaxed">
+              O link vale por tempo limitado e só pode ser usado uma vez. Se pedir mais de um, use sempre o mais recente.
+            </p>
+            <button onClick={() => trocarModo("entrar")} className={`min-h-11 w-full text-[13px] font-medium text-teal-800 hover:underline ${anel}`}>
+              Voltar para entrar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[100dvh] bg-slate-50 flex items-start sm:items-center justify-center px-4 py-6 sm:py-10 font-sans antialiased overflow-x-hidden">
@@ -132,10 +226,7 @@ export default function Login() {
               <input className={campo} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome completo" maxLength={200} />
             </Campo>
           )}
-          <Campo label="E-mail">
-            <input className={campo} type="email" autoComplete="email" value={email}
-              onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" maxLength={320} />
-          </Campo>
+          {campoEmail}
           <Campo label="Senha" dica={criando ? "Use pelo menos 8 caracteres. Uma senha única e longa é mais segura." : undefined}>
             <input className={campo} type="password" value={senha}
               autoComplete={criando ? "new-password" : "current-password"}
@@ -144,8 +235,7 @@ export default function Login() {
               placeholder="Sua senha" />
           </Campo>
 
-          {erro && <p role="alert" className="text-[13px] text-rose-700 bg-rose-50 ring-1 ring-rose-200/70 rounded-xl px-3.5 py-3">{erro}</p>}
-          {aviso && <p role="status" className="text-[13px] text-teal-900 bg-teal-50 ring-1 ring-teal-200/70 rounded-xl px-3.5 py-3">{aviso}</p>}
+          {mensagens}
 
           <Botao className="w-full" disabled={!pronto || ocupado} onClick={criando ? criarConta : entrar}>
             {ocupado ? "Aguarde…" : criando ? "Criar conta" : "Entrar"}
@@ -168,9 +258,9 @@ export default function Login() {
 
           <div className="flex justify-between gap-2 text-[13px] pt-1">
             {!criando
-              ? <button onClick={recuperar} className={`min-h-11 px-2 -ml-2 text-left text-slate-500 hover:text-slate-800 ${anel}`}>Esqueci minha senha</button>
+              ? <button onClick={() => trocarModo("recuperar")} className={`min-h-11 px-2 -ml-2 text-left text-slate-500 hover:text-slate-800 ${anel}`}>Esqueci minha senha</button>
               : <span />}
-            <button onClick={() => { setModo(criando ? "entrar" : "criar"); setErro(null); setAviso(null); }}
+            <button onClick={() => trocarModo(criando ? "entrar" : "criar")}
               className={`min-h-11 px-2 -mr-2 text-right font-medium text-teal-800 hover:underline ${anel}`}>
               {criando ? "Já tenho conta" : "Criar conta"}
             </button>
