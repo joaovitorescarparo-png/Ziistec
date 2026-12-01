@@ -269,7 +269,7 @@ function novaSenha(updateUser) {
   const h = harness('src/screens/NovaSenha.jsx', {
     '../lib/supabase': { supabase: { auth: { updateUser: async (a) => { chamadas.update.push(a); return updateUser(a); } } } },
     '../lib/authFluxo': authFluxo,
-    '../components/ZiisTecBrand': { ZiisTecLogo: () => null },
+    '../components/ZiisTecBrand': { ZiisTecAppMark: () => null },
   }, { navigator: { onLine: true } });
   const props = { aoConcluir: async () => { chamadas.concluir += 1; }, aoCancelar: (a) => { chamadas.cancelar.push(a); } };
   return { render: () => h.render(h.exports.default, props), chamadas };
@@ -382,5 +382,7 @@ test('sair: só este aparelho, limpa empresa/rascunhos/caches da Central Técnic
 });
 
 test('App passa o cancelamento da recuperação para a tela de nova senha', () => {
+  assert.match(read('src/screens/NovaSenha.jsx'), /<ZiisTecAppMark\b/, 'marca oficial visível no fundo claro');
+  assert.doesNotMatch(read('src/screens/NovaSenha.jsx'), /<ZiisTecLogo\b/);
   assert.match(read('src/App.jsx'), /<NovaSenha aoConcluir=\{s\.finalizarRecuperacaoSenha\} aoCancelar=\{s\.cancelarRecuperacaoSenha\} \/>/);
 });
