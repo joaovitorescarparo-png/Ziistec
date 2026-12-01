@@ -369,7 +369,20 @@ test('sair: só este aparelho, limpa empresa/rascunhos/caches da Central Técnic
   const local = armazenamento({ ziistec_empresa_id: 'emp-1', 'ztct:fichas': '["ztct:ficha:emp-1:m1"]', 'ztct:ficha:emp-1:m1': '{}', 'sb-diztevlpbcfqleizswxr-auth-token': '{}', 'preferencia-rota': 'waze' });
   const s1 = sessaoHarness({ sessaoInicial: { user: { id: 'u1' } }, local });
   s1.render(); await tick();
-  await s1.render().sair();
+  // Rascunho real de formulário (formDrafts usa o sessionStorage global): sair precisa apagá-lo.
+  const rascunhos = armazenamento();
+  const sessionStorageAnterior = globalThis.sessionStorage;
+  globalThis.sessionStorage = rascunhos;
+  try {
+    formDrafts.setDraftScope({ userId: 'e2e00000-0000-4000-8000-0000000000d1', companyId: 'e2e00000-0000-4000-8000-00000000c0a1' });
+    formDrafts.writeDraft('cliente-novo', { nome: 'Cliente em rascunho' });
+    assert.ok([...rascunhos.m.keys()].some((k) => k.startsWith('zt:draft:')), 'rascunho gravado');
+    await s1.render().sair();
+    assert.equal([...rascunhos.m.keys()].filter((k) => k.startsWith('zt:draft:')).length, 0, 'sair apagou os rascunhos');
+  } finally {
+    formDrafts.setDraftScope(null);
+    if (sessionStorageAnterior === undefined) delete globalThis.sessionStorage; else globalThis.sessionStorage = sessionStorageAnterior;
+  }
   assert.equal(s1.signOut[0]?.scope, 'local');
   assert.deepEqual([...local.m.keys()].sort(), ['preferencia-rota', 'sb-diztevlpbcfqleizswxr-auth-token'], 'o token do Auth é removido pelo próprio Supabase no signOut');
   assert.equal(s1.render().sessaoAuth, null);

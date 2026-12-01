@@ -461,7 +461,15 @@ test('sessão: escopo do rascunho = usuário + empresa; sair da conta apaga os r
   const app = read('src/App.jsx');
   assert.match(app, /setDraftScope\(draftUserId && s\.empresaId \? \{ userId: draftUserId, companyId: s\.empresaId \} : null\);/);
   const sessao = read('src/lib/useSessao.js');
-  assert.equal((sessao.match(/localStorage\.removeItem\("ziistec_empresa_id"\);\s*purgeDrafts\(\);/g) || []).length, 2);
+  // Um único ponto de saída (encerrar) apaga empresa e rascunhos; Sair, fim e cancelamento da recuperação passam por ele.
+  // A prova comportamental (rascunho real gravado e apagado ao sair) está em auth_reliability.test.mjs.
+  const encerrar = sessao.match(/const encerrar = useCallback\(async \(scope, aviso\) => \{([\s\S]*?)\n  \}, \[limpar\]\);/);
+  assert.ok(encerrar, 'useSessao tem o ponto único de saída');
+  assert.match(encerrar[1], /localStorage\.removeItem\("ziistec_empresa_id"\);[\s\S]*purgeDrafts\(\);/);
+  assert.match(sessao, /const sair = useCallback\(\(\) => encerrar\("local"\), \[encerrar\]\);/);
+  assert.match(sessao, /const finalizarRecuperacaoSenha = useCallback\(async \(\) => \{\n\s*await encerrar\("global", "senha_alterada"\);/);
+  assert.match(sessao, /const cancelarRecuperacaoSenha = useCallback\(async \(aviso = "pedir_novo_link"\) => \{\n\s*await encerrar\("local", aviso\);/);
+  assert.equal((sessao.match(/supabase\?\.auth\.signOut\(/g) || []).length, 1, 'nenhum outro caminho de saída sem limpeza');
 });
 
 test('Bloco 5 intacto: 0105, projeções e regras de preço do técnico não mudaram neste bloco', () => {
