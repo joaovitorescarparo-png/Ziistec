@@ -267,3 +267,30 @@ test('cross-tenant: nova empresa e empresa B não se enxergam; usuário sem empr
     assert.deepEqual((await semEmpresa.sb.from(tabela).select('id').limit(3)).data, [], `sem empresa: ${tabela}`);
   }
 });
+
+test('métricas e planos são só do administrador com MFA: dono, técnico e sem empresa não chamam nem contornam pelas tabelas', async () => {
+  const E = estado.empresa;
+  const semEmpresa = await entrar(EMAIL.semConvite);
+  const antes = sql(`select plan||'|'||amount||'|'||status||'|'||current_period_end from public.subscriptions where company_id='${E}'`);
+  const auditoriaAntes = sql(`select count(*) from public.platform_audit_logs where company_id='${E}'`);
+  for (const [quem, sb, uid] of [['dono', estado.novo.sb, estado.novo.user.id], ['técnico', estado.tecnico.sb, estado.tecnico.user.id], ['sem empresa', semEmpresa.sb, semEmpresa.user.id]]) {
+    // RPCs administrativas: 42501 para quem não é admin da plataforma.
+    assert.equal((await sb.rpc('zt_platform_company_usage')).error?.code, '42501', `${quem}: uso`);
+    assert.equal((await sb.rpc('zt_platform_set_subscription_plan', { p_company: E, p_plan: 'Grátis', p_amount: 0, p_reason: 'tentativa' })).error?.code, '42501', `${quem}: plano`);
+    assert.equal((await sb.rpc('zt_platform_renew_subscription', { p_company: E, p_period_end: '2099-12-31', p_status: 'active', p_reason: 'tentativa' })).error?.code, '42501', `${quem}: renovar`);
+    assert.equal((await sb.rpc('zt_platform_set_subscription_status', { p_company: E, p_status: 'active' })).error?.code, '42501', `${quem}: status`);
+    // Sem atalho pelas tabelas: assinatura não muda; uso e auditoria não são legíveis.
+    const direto = await sb.from('subscriptions').update({ plan: 'Grátis', amount: 0, current_period_end: '2099-12-31' }).eq('company_id', E).select('id');
+    assert.ok(direto.error || (direto.data || []).length === 0, `${quem}: update direto na assinatura`);
+    for (const tabela of ['platform_audit_logs', 'document_usage_events', 'ai_usage_events']) {
+      const r = await sb.from(tabela).select('*').limit(5);
+      assert.ok(r.error || (r.data || []).length === 0, `${quem}: ${tabela} legível`);
+    }
+    // Ninguém se promove a administrador pelo app.
+    const promover = await sb.from('profiles').update({ is_platform_admin: true }).eq('id', uid).select('id');
+    assert.ok(promover.error || (promover.data || []).length === 0, `${quem}: autopromoção`);
+    assert.equal(sql(`select is_platform_admin::text from public.profiles where id='${uid}'`), 'false', `${quem}: continua sem flag`);
+  }
+  assert.equal(sql(`select plan||'|'||amount||'|'||status||'|'||current_period_end from public.subscriptions where company_id='${E}'`), antes, 'assinatura intacta');
+  assert.equal(sql(`select count(*) from public.platform_audit_logs where company_id='${E}'`), auditoriaAntes, 'nenhuma auditoria nova');
+});

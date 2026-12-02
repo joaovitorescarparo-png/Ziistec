@@ -44,13 +44,17 @@ const CASOS = {
   deflateInvalido: () => Buffer.concat([ASSINATURA, bloco('IHDR', ihdr64), bloco('IDAT', IDAT_RUIM), bloco('IEND', Buffer.alloc(0))]),
   crcRuim: () => { const b = Buffer.concat([ASSINATURA, bloco('IHDR', ihdr64), bloco('IDAT', IDAT_RUIM), bloco('IEND', Buffer.alloc(0))]); b[33 + 8 + 5] ^= 0x55; return b; },
   cortado: () => { const b = H.png(200, 200, { alfa: true }); return b.subarray(0, Math.floor(b.length * 0.6)); },
+  // JPEG: o pdf-lib só lê os marcadores até o SOF; sem SOF ou com segmento de tamanho zero ele lança erro (vira "sem logo").
+  jpgSemSOF: () => Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]), Buffer.alloc(64, 0x41)]),
+  jpgTamanhoZero: () => Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x00, 0xFF, 0xE1, 0x00, 0x00, 0x00, 0x00]),
+  jpgValida: () => H.jpeg(320, 160),
   bomba: () => { const b = Buffer.alloc(13); b.writeUInt32BE(30000, 0); b.writeUInt32BE(30000, 4); b[8] = 8; b[9] = 2; return Buffer.concat([ASSINATURA, bloco('IHDR', b), bloco('IDAT', zlib.deflateSync(Buffer.alloc(100))), bloco('IEND', Buffer.alloc(0))]); },
 };
 
 const bytes = CASOS[CASO]();
 const P1 = 'a4444444-4444-4444-8444-444444444441';
 const cenario = ALVO === 'logo'
-  ? { empresa: { ...H.empresaBase(), logo_path: `${H.COMPANY}/logo` }, objetos: { [`zt-branding/${H.COMPANY}/logo`]: ['image/png', bytes] } }
+  ? { empresa: { ...H.empresaBase(), logo_path: `${H.COMPANY}/logo` }, objetos: { [`zt-branding/${H.COMPANY}/logo`]: [CASO.startsWith('jpg') ? 'image/jpeg' : 'image/png', bytes] } }
   : { orcamento: H.orcamentoBase({ show_product_images: true }), itens: [H.item(1, { kind: 'product', product_id: P1, name: 'Ar-condicionado' })],
     produtos: { [P1]: { id: P1, image_path: `${H.COMPANY}/p1`, warranty_months: 0 } }, objetos: { [`zt-product-images/${H.COMPANY}/p1`]: ['image/png', bytes] } };
 

@@ -20,8 +20,8 @@ function gerar(caso, { gerador = 'vercel', alvo = 'logo' } = {}) {
 }
 
 for (const gerador of ['vercel', 'edge']) {
-  test(`${gerador}: PNG danificado na logo vira "sem logo" e o PDF sai`, () => {
-    for (const caso of ['crcRuim', 'deflateInvalido', 'cortado', 'bomba']) {
+  test(`${gerador}: PNG/JPEG danificado na logo vira "sem logo" e o PDF sai`, () => {
+    for (const caso of ['crcRuim', 'deflateInvalido', 'cortado', 'bomba', 'jpgSemSOF', 'jpgTamanhoZero']) {
       const r = gerar(caso, { gerador });
       assert.equal(r.status, 200, caso);
       assert.equal(r.pdf, true, caso);
@@ -36,7 +36,7 @@ for (const gerador of ['vercel', 'edge']) {
 }
 
 test('PNG válido continua no PDF em todos os formatos: alfa, entrelaçado, paleta 4 bits, cinza 1 bit e 16 bits', () => {
-  for (const caso of ['valida', 'entrelacada', 'paleta4', 'cinza1', 'rgb16']) {
+  for (const caso of ['valida', 'entrelacada', 'paleta4', 'cinza1', 'rgb16', 'jpgValida']) {
     for (const gerador of ['vercel', 'edge']) {
       const r = gerar(caso, { gerador });
       assert.equal(r.status, 200, `${caso}/${gerador}`);

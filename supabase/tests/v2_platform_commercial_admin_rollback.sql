@@ -102,6 +102,9 @@ begin
   insert into zt_pc_calls values('negative',pg_temp.plan_as(t.admin_id,'aal2',t.company_a,'Plano X',-1,'motivo válido'));
   insert into zt_pc_calls values('too_much',pg_temp.plan_as(t.admin_id,'aal2',t.company_a,'Plano X',100000.01,'motivo válido'));
   insert into zt_pc_calls values('three_decimals',pg_temp.plan_as(t.admin_id,'aal2',t.company_a,'Plano X',10.005,'motivo válido'));
+  -- numeric do Postgres aceita NaN e Infinity: os dois têm de cair na validação.
+  insert into zt_pc_calls values('nan',pg_temp.plan_as(t.admin_id,'aal2',t.company_a,'Plano X','NaN'::numeric,'motivo válido'));
+  insert into zt_pc_calls values('infinity',pg_temp.plan_as(t.admin_id,'aal2',t.company_a,'Plano X','Infinity'::numeric,'motivo válido'));
   insert into zt_pc_calls values('null_amount',pg_temp.plan_as(t.admin_id,'aal2',t.company_a,'Plano X',null,'motivo válido'));
   insert into zt_pc_calls values('no_reason',pg_temp.plan_as(t.admin_id,'aal2',t.company_a,'Plano X',10,' '));
   insert into zt_pc_calls values('null_company',pg_temp.plan_as(t.admin_id,'aal2',null,'Plano X',10,'motivo válido'));
@@ -137,10 +140,10 @@ begin
       where name in ('owner_plan','outsider_plan','admin_aal1_plan','owner_usage','admin_aal1_usage','anon_plan','anon_usage')));
   perform pg_temp.record_result('02_validacoes',
     (select bool_and(result->>'error'='22023') from zt_pc_calls
-      where name in ('empty_plan','long_plan','negative','too_much','three_decimals','null_amount','no_reason','null_company'))
+      where name in ('empty_plan','long_plan','negative','too_much','three_decimals','nan','infinity','null_amount','no_reason','null_company'))
     and (select result->>'error' from zt_pc_calls where name='unknown')='P0002',
     (select jsonb_object_agg(name,result)::text from zt_pc_calls
-      where name in ('empty_plan','long_plan','negative','too_much','three_decimals','null_amount','no_reason','null_company','unknown')));
+      where name in ('empty_plan','long_plan','negative','too_much','three_decimals','nan','infinity','null_amount','no_reason','null_company','unknown')));
   perform pg_temp.record_result('03_recusas_nao_alteram_nada',
     pg_temp.sub(t.company_a) @> jsonb_build_object('plan','ZiisTec Mensal','amount',69.90) and pg_temp.plan_audits(t.company_a)=0,
     pg_temp.sub(t.company_a)::text);
