@@ -46,7 +46,7 @@ export function GerenciarAssinatura({ empresa, aoSalvar }){
   const [statusNovo,setStatusNovo]=useState(s?.status==='trial'?'trial':'active');
   const [motivoRenovacao,setMotivoRenovacao]=useState('');
   const [plano,setPlano]=useState(s?.plano||'');
-  const [valor,setValor]=useState(String(s?.valor??''));
+  const [valor,setValor]=useState(s?.valor==null?'':Number(s.valor).toFixed(2).replace('.',','));
   const [motivoPlano,setMotivoPlano]=useState('');
   const [confirmarSuspensao,setConfirmarSuspensao]=useState(false);
   const [ocupado,setOcupado]=useState(null);

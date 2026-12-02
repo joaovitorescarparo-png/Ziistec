@@ -123,7 +123,9 @@ test('estender trial: parte do vencimento atual quando ainda vale', () => {
 test('plano e valor: envia número e motivo; sem a 0118 explica em vez de quebrar', async () => {
   const g = gerenciar(empresa('a', 'Ar Frio', 'ativa', dias(20)), { plano: async () => { throw { code: 'PGRST202', message: 'Could not find the function' }; } });
   let tree = g.render();
-  nodes(tree).find((n) => n.type === 'input' && n.props.inputMode === 'decimal').props.onChange({ target: { value: '49,90' } });
+  const campoValor = nodes(tree).find((n) => n.type === 'input' && n.props.inputMode === 'decimal');
+  assert.equal(campoValor.props.value, '79,90', 'valor atual no formato brasileiro, como no resto da tela');
+  campoValor.props.onChange({ target: { value: '49,90' } });
   tree = g.render();
   preencher(tree, 'Ex.: preço de fundador', 'preço de fundador');
   tree = g.render();
