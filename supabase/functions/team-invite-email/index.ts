@@ -11,6 +11,22 @@ const PRODUCTION_APPS = [
   "https://ziistec.com",
   "https://www.ziistec.com",
 ];
+// No projeto de Production só valem os domínios de Production: o mesmo código roda em Staging/local, onde os
+// previews e localhost acima continuam aceitos. Assim um convite de Production nunca leva a um preview ou localhost.
+const PRODUCTION_PROJECT_HOST = "diztevlpbcfqleizswxr.supabase.co";
+const PRODUCTION_ORIGINS = new Set(PRODUCTION_APPS);
+const isProductionProject = (url: string) => {
+  try { return new URL(url).hostname === PRODUCTION_PROJECT_HOST; } catch { return false; }
+};
+// Chaves injetadas pelo Supabase: as modernas (JSON por nome, "default") primeiro; as legadas como alternativa.
+const namedKey = (raw: string | undefined, prefix: string) => {
+  try {
+    const value = JSON.parse(String(raw ?? "") || "{}")?.default;
+    return typeof value === "string" && value.startsWith(prefix) ? value : "";
+  } catch {
+    return "";
+  }
+};
 const ALLOWED_ORIGINS = new Set([
   ...PRODUCTION_APPS,
   STAGING_APP,
@@ -98,9 +114,13 @@ Deno.serve(async (req: Request) => {
   if (!redirectTo) return json(400, { error: "invalid_redirect" }, origin);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const anonKey = namedKey(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS"), "sb_publishable_") || Deno.env.get("SUPABASE_ANON_KEY") || "";
+  const serviceRoleKey = namedKey(Deno.env.get("SUPABASE_SECRET_KEYS"), "sb_secret_") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   if (!supabaseUrl || !anonKey || !serviceRoleKey) return json(500, { error: "server_not_configured" }, origin);
+  if (isProductionProject(supabaseUrl)) {
+    if (origin && !PRODUCTION_ORIGINS.has(origin)) return json(403, { error: "origin_not_allowed" }, origin);
+    if (!PRODUCTION_ORIGINS.has(new URL(redirectTo).origin)) return json(400, { error: "invalid_redirect" }, origin);
+  }
 
   const userClient = createClient(supabaseUrl, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
