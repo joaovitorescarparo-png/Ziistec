@@ -141,9 +141,16 @@ test('suspender pede confirmação e explica o efeito; suspensa vencida só volt
   find(tree, 'button', 'Suspender').props.onClick();
   tree = ativa.render();
   assert.equal(ativa.chamadas.status.length, 0, 'primeiro clique não suspende');
-  assert.ok(content(tree).includes('somente leitura') && content(tree).includes('Nenhum dado é apagado'));
+  // O que o cliente vê de fato: a tela de assinatura (o app fica bloqueado), não um modo de leitura.
+  assert.ok(content(tree).includes('passam a ver só a tela de assinatura (“Acesso suspenso”)') && content(tree).includes('Nenhum dado é apagado'));
+  assert.doesNotMatch(content(tree), /somente leitura/);
   await find(tree, 'button', 'Confirmar suspensão').props.onClick();
   assert.deepEqual(ativa.chamadas.status, [['a', 'suspensa']]);
+
+  // Inadimplente (já vencida): o painel orienta registrar o pagamento em vez de suspender.
+  const pendente = gerenciar(empresa('c', 'Clima Certo', 'pendente', dias(-3)));
+  assert.ok(content(pendente.render()).includes('já está bloqueada com o aviso “Pagamento pendente”. Para cobrar, registre o pagamento acima'));
+  assert.ok(!content(gerenciar(empresa('a', 'Ar Frio', 'ativa', dias(20))).render()).includes('já venceu'));
 
   const vencida = gerenciar(empresa('d', 'Doce Brisa', 'suspensa', dias(-10)));
   tree = vencida.render();
