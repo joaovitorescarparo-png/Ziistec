@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { iaExternaDisponivel } from "../lib/recursosDisponiveis";
+import { redirectAuthAtual } from "../lib/authRedirect";
 import { baixarOrcamentoPDF, compartilharOrcamentoPDF, suportaCompartilharArquivo } from "../lib/quotePdf";
 import { baixarReciboPDF, compartilharReciboPDF, suportaCompartilharRecibo } from "../lib/reciboPdf";
 import { carregarRevisoesDB, atualizarRevisaoDB } from "../lib/followupApi";
@@ -522,13 +523,16 @@ function Confirm({ estado, onClose }) {
   );
 }
 
+/* Em 390–412px (iPhone 12–16, Pixel) título + dois botões não cabem numa linha: sem quebra, o botão principal
+   ("Novo cliente", "Novo lançamento", "Registrar serviço realizado") saía da tela. A ação desce para a linha de baixo
+   só quando não cabe, e os botões dela também quebram entre si; onde já cabia, nada muda. */
 const PageHead = ({ title, sub, action }) => (
-  <div className="flex flex-col gap-4 mb-7 min-[390px]:flex-row min-[390px]:items-start min-[390px]:justify-between">
+  <div className="flex flex-col gap-4 mb-7 min-[390px]:flex-row min-[390px]:flex-wrap min-[390px]:items-start min-[390px]:justify-between">
     <div>
       <h1 className="text-[26px] sm:text-3xl font-semibold text-slate-900 tracking-[-0.02em]">{title}</h1>
       {sub && <p className="text-slate-500 mt-1.5 text-[15px]">{sub}</p>}
     </div>
-    {action && <div className="shrink-0">{action}</div>}
+    {action && <div className="shrink-0 max-w-full">{action}</div>}
   </div>
 );
 
@@ -7102,7 +7106,7 @@ function Equipe({ equipe, usuarioAtual, empresa, salvarColaborador, atualizarCol
               <div className="flex items-center gap-2"><span className="text-[16px] font-semibold text-slate-900 tracking-wider tabular-nums">{credencial.senha}</span><Btn size="sm" variant="soft" icon={Copy} title="Copiar" ariaLabel="Copiar senha" onClick={() => { navigator.clipboard?.writeText(credencial.senha); aviso("Senha copiada"); }} /></div>
             </div>}
           </div>
-          {credencial.convite ? <><p className="text-[13px] text-slate-600 leading-relaxed">{credencial.emailEnviado ? `Enviamos um e-mail oficial da ZiisTec para ${credencial.email}. A pessoa deve confirmar o próprio e-mail antes de entrar na equipe.` : `O convite ficou pendente para ${credencial.email}. Se a pessoa já possui conta, basta entrar com esse mesmo e-mail confirmado.`}</p><div className="rounded-xl bg-teal-50 ring-1 ring-teal-200/70 px-4 py-3 flex gap-2.5"><Lock className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" aria-hidden="true" /><p className="text-[12.5px] text-teal-900 leading-relaxed">Nenhuma senha é criada ou guardada pelo proprietário. Se a pessoa já possui conta, basta entrar. Se esquecer a senha, usa a recuperação na tela de login.</p></div></> : <><p className="text-[13px] text-slate-600 leading-relaxed">Entregue esta senha a {credencial.nome?.split(" ")[0]}. No primeiro acesso o ZiisTec vai pedir que ela crie uma senha pessoal.</p><div className="rounded-xl bg-amber-50 ring-1 ring-amber-200/70 px-4 py-3 flex gap-2.5"><Lock className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" aria-hidden="true" /><p className="text-[12.5px] text-amber-900 leading-relaxed">Esta senha aparece uma única vez e não fica guardada no sistema.</p></div></>}
+          {credencial.convite ? <><p className="text-[13px] text-slate-600 leading-relaxed">{credencial.emailEnviado ? `Enviamos um e-mail oficial da ZiisTec para ${credencial.email}. A pessoa deve confirmar o próprio e-mail antes de entrar na equipe.` : `O convite ficou pendente para ${credencial.email}, mas o e-mail automático não saiu. Envie para a pessoa o link ${redirectAuthAtual() || "da ZiisTec que você está usando agora"} e peça para criar a conta (ou entrar, se já tiver uma) com este mesmo e-mail. O acesso à equipe libera depois que ela confirmar o e-mail.`}</p><div className="rounded-xl bg-teal-50 ring-1 ring-teal-200/70 px-4 py-3 flex gap-2.5"><Lock className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" aria-hidden="true" /><p className="text-[12.5px] text-teal-900 leading-relaxed">Nenhuma senha é criada ou guardada pelo proprietário. Se a pessoa já possui conta, basta entrar. Se esquecer a senha, usa a recuperação na tela de login.</p></div></> : <><p className="text-[13px] text-slate-600 leading-relaxed">Entregue esta senha a {credencial.nome?.split(" ")[0]}. No primeiro acesso o ZiisTec vai pedir que ela crie uma senha pessoal.</p><div className="rounded-xl bg-amber-50 ring-1 ring-amber-200/70 px-4 py-3 flex gap-2.5"><Lock className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" aria-hidden="true" /><p className="text-[12.5px] text-amber-900 leading-relaxed">Esta senha aparece uma única vez e não fica guardada no sistema.</p></div></>}
         </Modal>
       )}
     </>

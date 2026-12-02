@@ -7,7 +7,8 @@ const read=(p)=>readFileSync(p,'utf8');
 test('wave 5 team UI remains owner-facing and stacks its page header on narrow mobile',()=>{
   const legacy=read('src/legacy/ZiisTecApp.jsx');
   assert.match(legacy,/MOBILE HOMOLOGATION · team\/finance · wave 5/);
-  assert.match(legacy,/min-\[390px\]:flex-row min-\[390px\]:items-start min-\[390px\]:justify-between/);
+  // Empilha abaixo de 390px; de 390px em diante fica em linha e a ação quebra para baixo quando não cabe.
+  assert.match(legacy,/flex flex-col gap-4 mb-7 min-\[390px\]:flex-row min-\[390px\]:flex-wrap min-\[390px\]:items-start min-\[390px\]:justify-between/);
   assert.match(legacy,/function Equipe\(/);
   assert.match(legacy,/Adicionar colaborador/);
   assert.match(legacy,/convite === "pendente"/);
