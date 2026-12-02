@@ -67,6 +67,65 @@ const assinaturaImagem = (bytes) => {
   if (bytes.length > 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') return 'webp';
   return '';
 };
+// PNG íntegro antes do pdf-lib: o decodificador PNG dele (UPNG) tem inflate próprio que entra em laço infinito com
+// fluxo corrompido (upload cortado, arquivo danificado) em vez de lançar erro, e o PDF nunca saía. Aqui o arquivo
+// passa por uma checagem completa: blocos com CRC, IHDR coerente, até 12 milhões de pixels (logo e miniatura não
+// precisam de mais; protege a memória da função) e o IDAT descomprimido pelo inflate padrão da plataforma com o
+// tamanho exato que o IHDR promete. Qualquer falha devolve false e a imagem fica de fora; o PDF sai sem ela.
+const CANAIS_PNG = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+const TABELA_CRC = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+const crc32 = (bytes, inicio, fim) => {
+  let c = 0xFFFFFFFF;
+  for (let i = inicio; i < fim; i++) c = TABELA_CRC[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+};
+async function pngIntegro(bytes) {
+  try {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const idat = [];
+    let pos = 8, ihdr = null, fim = false;
+    while (pos + 12 <= bytes.length) {
+      const tamanho = dv.getUint32(pos);
+      const tipo = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
+      const dados = pos + 8, depois = dados + tamanho;
+      if (depois + 4 > bytes.length || crc32(bytes, pos + 4, depois) !== dv.getUint32(depois)) return false;
+      if (!ihdr && tipo !== 'IHDR') return false;
+      if (tipo === 'IHDR') {
+        if (ihdr || tamanho !== 13) return false;
+        ihdr = { w: dv.getUint32(dados), h: dv.getUint32(dados + 4), bits: bytes[dados + 8], cor: bytes[dados + 9], entrelace: bytes[dados + 12] };
+      } else if (tipo === 'IDAT') idat.push(bytes.subarray(dados, depois));
+      else if (tipo === 'IEND') { fim = true; break; }
+      pos = depois + 4;
+    }
+    if (!fim || !ihdr || !idat.length) return false;
+    const canais = CANAIS_PNG[ihdr.cor];
+    if (!canais || ![1, 2, 4, 8, 16].includes(ihdr.bits) || ihdr.entrelace > 1) return false;
+    if (!(ihdr.w > 0 && ihdr.h > 0) || ihdr.w * ihdr.h > 12e6) return false;
+    const linha = (w) => 1 + Math.ceil((w * canais * ihdr.bits) / 8);
+    const esperado = ihdr.entrelace
+      ? ADAM7.reduce((soma, [x0, y0, dx, dy]) => {
+        const w = Math.ceil((ihdr.w - x0) / dx), h = Math.ceil((ihdr.h - y0) / dy);
+        return soma + (w > 0 && h > 0 ? h * linha(w) : 0);
+      }, 0)
+      : ihdr.h * linha(ihdr.w);
+    const leitor = new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+    let total = 0;
+    for (;;) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      total += value.length;
+      if (total > esperado) { await leitor.cancel().catch(() => {}); return false; }
+    }
+    return total === esperado;
+  } catch {
+    return false;
+  }
+}
 // Quantidade sem rótulo genérico ("1 un", "1 serviço"): só o número; unidade de medida aparece ("2,5 m").
 const UNIDADES_SEM_ROTULO = new Set(['', 'un', 'un.', 'und', 'und.', 'unid', 'unid.', 'uni', 'unidade', 'unidades', 'serviço', 'servico', 'serviços', 'servicos', 'serv', 'serv.', 'sv']);
 const quantidadeTexto = (qty, unidade) => {
@@ -85,7 +144,7 @@ async function carregarImagemProduto(path,auth,pdf){
       if(bytes.byteLength>2*1024*1024)continue;
       const ct=String(r.headers.get('content-type')||'').toLowerCase();
       const tipo=assinaturaImagem(bytes);
-      if(tipo==='png') return {image:await pdf.embedPng(bytes),note:''};
+      if(tipo==='png') return (await pngIntegro(bytes)) ? {image:await pdf.embedPng(bytes),note:''} : {image:null,note:''};
       if(tipo==='jpg') return {image:await pdf.embedJpg(bytes),note:''};
       if(tipo==='webp'||ct.includes('webp')) return {image:null,note:'Imagem do produto em WEBP não pode ser incorporada diretamente; use JPG ou PNG para exibi-la no PDF.'};
     }catch{}
@@ -103,6 +162,7 @@ async function carregarLogo(company, auth, pdf) {
     const bytes = new Uint8Array(await r.arrayBuffer());
     if (bytes.byteLength > 1.5 * 1024 * 1024) return null;
     const tipo = assinaturaImagem(bytes);
+    if (tipo === 'png' && !(await pngIntegro(bytes))) return null;
     const imagem = tipo === 'png' ? await pdf.embedPng(bytes) : tipo === 'jpg' ? await pdf.embedJpg(bytes) : null;
     if (!imagem || !(imagem.width > 0) || !(imagem.height > 0)) return null;
     return imagem;

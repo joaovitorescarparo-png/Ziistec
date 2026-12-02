@@ -66,7 +66,7 @@ export const item = (n, extra = {}) => ({ id: `i${n}`, kind: 'free', service_id:
 
 const json = (dados, status = 200) => new Response(JSON.stringify(dados), { status, headers: { 'content-type': 'application/json' } });
 
-function fetchDoCenario({ empresa, cliente, orcamento, itens, produtos = {}, servicos = {}, objetos = {} }) {
+export function fetchDoCenario({ empresa, cliente, orcamento, itens, produtos = {}, servicos = {}, objetos = {} }) {
   return async (url) => {
     const u = new URL(String(url));
     const p = u.pathname;
