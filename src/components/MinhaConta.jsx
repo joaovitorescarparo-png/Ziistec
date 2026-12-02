@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { LogOut, X } from "lucide-react";
 import { resumoAssinatura } from "../lib/subscriptionDisplay";
+import SupportContactLinks from "./SupportContactLinks";
 
 const anel = "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2";
 const PAPEL = { proprietario: "Proprietário", owner: "Proprietário", tecnico: "Técnico", technician: "Técnico" };
@@ -69,6 +70,7 @@ export default function MinhaConta({ nome, email, empresa, papel, assinatura, mo
             )}
             {(resumo.aviso || resumo.mensagem) && <p className="text-[12.5px] text-slate-500 mt-3 leading-relaxed">{resumo.aviso || resumo.mensagem}</p>}
             {resumo.contato && <p className="text-[12.5px] font-medium text-slate-700 mt-1.5">{resumo.contato}</p>}
+            {resumo.contato && <SupportContactLinks empresa={empresa} motivo="regularizar a assinatura" className="mt-3" />}
           </section>
         )}
 

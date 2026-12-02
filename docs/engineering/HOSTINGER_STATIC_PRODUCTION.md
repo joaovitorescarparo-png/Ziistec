@@ -15,6 +15,7 @@ O mesmo frontend da `main` roda em dois lugares, os dois apontando para o **mesm
 
 - Framework: Vite · Node.js 24.x · raiz `./` · npm · build `npm run build` · saída `dist`.
 - **Variáveis de ambiente: nenhuma.** A Production da Vercel também não usa nenhuma `VITE_*`; o fallback versionado basta.
+- Única exceção opcional: `VITE_SUPPORT_WHATSAPP` / `VITE_SUPPORT_EMAIL` (canal de suporte nas telas de assinatura, público por natureza). Se usar, defina os mesmos valores no build da Hostinger e na Vercel; sem elas o texto atual continua.
 - Não definir: `VERCEL_ENV`, `VERCEL_GIT_COMMIT_REF`, `VITE_VERCEL_ENV`, `VITE_ENABLE_EXTERNAL_AI`, `VITE_ZT_OPERATIONS_SIMULATOR`, `VITE_ENABLE_GOOGLE_AUTH`, nem chave de servidor (Gemini, service role, secret key). Toda `VITE_*` vai para o bundle público.
 - Se um dia for preciso declarar `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`, só o par exato de Production (URL + publishable key de `src/lib/supabase.js`). Qualquer outro par falha fechado.
 

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { iaExternaDisponivel } from "../lib/recursosDisponiveis";
 import { redirectAuthAtual } from "../lib/authRedirect";
+import SupportContactLinks from "../components/SupportContactLinks";
 import { baixarOrcamentoPDF, compartilharOrcamentoPDF, suportaCompartilharArquivo } from "../lib/quotePdf";
 import { baixarReciboPDF, compartilharReciboPDF, suportaCompartilharRecibo } from "../lib/reciboPdf";
 import { carregarRevisoesDB, atualizarRevisaoDB } from "../lib/followupApi";
@@ -6426,6 +6427,7 @@ function Config({ empresa, setEmpresa, aviso, assinatura, empresaId, mudarAssina
               <p className="text-[12px] text-slate-400 mt-3 leading-relaxed">
                 Durante o beta, renovação, cancelamento e mudança de plano são feitos pela equipe ZiisTec. Entre em contato com a ZiisTec para renovar o acesso.
               </p>
+              <SupportContactLinks empresa={empresa.nome} className="mt-3" />
             </Panel>
           </section>
         )}
@@ -6936,6 +6938,7 @@ function AssinaturaBloqueada({ assinatura, empresa, papel, sair }) {
         <p className="mt-5 rounded-xl bg-white ring-1 ring-slate-200/70 px-4 py-3 text-[14px] font-medium text-slate-800">
           {proprietario ? resumo.contato : "Fale com o responsável pela empresa para retomar o acesso."}
         </p>
+        {proprietario && <SupportContactLinks empresa={empresa.nome} motivo="regularizar a assinatura" className="mt-3 justify-center" />}
         <Btn className="w-full mt-5" variant="soft" icon={LogOut} onClick={sair}>Sair da conta</Btn>
       </div>
     </div>
