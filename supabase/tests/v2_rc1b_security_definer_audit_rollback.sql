@@ -48,8 +48,16 @@ begin
   --   no anon EXECUTE: zt_register_completed_work_order (owner-only, idempotent,
   --   transactional registration of a service already performed). It reuses the official
   --   save/complete/stock paths and redefines no existing function.
-  -- Cadeia: 149 (0112) -> 164 (0113-0115 corrigidas) -> 171 (0116) -> 172 (0117).
-  if v_total<>172 then raise exception 'RC1B_DEFINER_INVENTORY_DRIFT expected=172 actual=%',v_total; end if;
+  -- 0118 (administração comercial da plataforma) adds two public definers, both with search_path='',
+  --   no anon EXECUTE and platform-admin + MFA (aal2) checked inside: zt_platform_set_subscription_plan
+  --   (plan/amount with reason and audit) and zt_platform_company_usage (aggregated counts only).
+  -- Cadeia: 149 (0112) -> 164 (0113-0115 corrigidas) -> 171 (0116) -> 172 (0117) -> 174 (0118).
+  if v_total<>174 then raise exception 'RC1B_DEFINER_INVENTORY_DRIFT expected=174 actual=%',v_total; end if;
+  if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='public' and p.proname in ('zt_platform_set_subscription_plan','zt_platform_company_usage')
+         and p.prosecdef and p.proconfig @> array['search_path=""'] and not has_function_privilege('anon',p.oid,'EXECUTE'))<>2 then
+    raise exception 'RC1B_COMMERCIAL_ADMIN_DEFINERS_MISSING';
+  end if;
   if not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
                  where n.nspname='public' and p.proname='zt_register_completed_work_order'
                    and p.prosecdef and p.proconfig @> array['search_path=""']) then

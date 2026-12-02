@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { harness, content, find, nodes, read, tick } from './support/react-harness.mjs';
+
+/*
+  Primeiros 10 clientes pagantes: o administrador da plataforma (MFA) acompanha empresas e assinaturas e faz a
+  cobrança manual (sem gateway) pelas RPCs auditadas: renovação/pagamento (0098), status (0059) e plano/valor (0118).
+  O painel não lê dado de negócio das empresas.
+*/
+
+const hoje = new Date();
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dias = (n) => { const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + n); return iso(d); };
+const empresa = (id, nome, status, fim, extra = {}) => ({
+  id, nome, responsavel: `Dono ${nome}`, email: `${id}@exemplo.invalid`, telefone: '', criadaEm: '2026-11-01', ultimoAcesso: '2026-12-01',
+  usuarios: 2, proprietarios: 1, tecnicos: 1, uso: { pdfsHoje: 3, pdfs30: 40, ia30: 0 },
+  assinatura: { id: `s-${id}`, status, valor: 79.9, plano: 'Profissional', inicio: '2026-11-01', fim }, ...extra,
+});
+const BASE = [
+  empresa('a', 'Ar Frio', 'ativa', dias(20)),
+  empresa('b', 'Bem Gelado', 'trial', dias(5)),
+  empresa('c', 'Clima Certo', 'pendente', dias(-3)),
+  empresa('d', 'Doce Brisa', 'suspensa', dias(-10)),
+  empresa('e', 'Eco Vento', 'cancelada', dias(30)),
+];
+
+function painel({ dados = { empresas: BASE, auditoria: [], usoDisponivel: true, usoMotivo: null } } = {}) {
+  const h = harness('src/screens/PlatformAdmin.jsx', {
+    '../lib/platformApi': { carregarPlataformaDB: async () => dados, mudarStatusPlataformaDB: async () => {}, renovarAssinaturaDB: async () => {}, definirPlanoDB: async () => {}, funcaoAusente: () => false },
+    '../lib/supabase': { mensagemErro: (e) => String(e?.message || e) },
+    './PlatformBetaInvites': { default: () => null },
+  });
+  return { render: () => h.render(h.exports.default, { perfil: { email: 'admin@exemplo.invalid' }, sair() {} }) };
+}
+
+test('painel: totais por situação, inadimplentes, validade e uso; filtros por situação', async () => {
+  const p = painel();
+  p.render(); await tick();
+  let tree = p.render();
+  const texto = content(tree);
+  for (const [k, v] of [['Empresas', '5'], ['Ativas', '1'], ['Em trial', '1'], ['Pagamento pendente', '1'], ['Suspensas', '2']]) {
+    const card = nodes(tree).find((n) => n.type === 'div' && content(n) === `${k}${v}`);
+    assert.ok(card, `${k}: ${v}`);
+  }
+  assert.ok(texto.includes('R$'), 'MRR em reais');
+  assert.match(texto, /Válida até \d{2}\/\d{2}\/\d{4} \(20 dias\)/);
+  assert.match(texto, /Venceu em \d{2}\/\d{2}\/\d{4} \(há 3 dias\)/);
+  assert.ok(texto.includes('1 proprietário · 1 técnico'));
+  assert.ok(texto.includes('PDFs: 3 nas últimas 24 h (limite 300/dia por usuário) · 40 em 30 dias'));
+  assert.ok(texto.includes('Profissional · R$'));
+  find(tree, 'button', 'Pagamento pendente').props.onClick();
+  tree = p.render();
+  assert.ok(content(tree).includes('Clima Certo') && !content(tree).includes('Ar Frio'), 'filtro de inadimplentes');
+  find(tree, 'button', 'Suspensas e canceladas').props.onClick();
+  tree = p.render();
+  assert.ok(content(tree).includes('Doce Brisa') && content(tree).includes('Eco Vento') && !content(tree).includes('Clima Certo'));
+});
+
+test('sem a migration 0118 o painel avisa sobre o uso e continua funcionando', async () => {
+  const p = painel({ dados: { empresas: BASE.map((e) => ({ ...e, uso: null })), auditoria: [], usoDisponivel: false, usoMotivo: 'migration' } });
+  p.render(); await tick();
+  const texto = content(p.render());
+  assert.ok(texto.includes('Uso de PDF e IA aparece depois que a migration 0118 for aplicada neste banco.'));
+  assert.ok(texto.includes('Ar Frio'));
+});
+
+test('auditoria legível: ação, empresa e resumo com motivo', async () => {
+  const auditoria = [
+    { id: 'l1', company_id: 'a', action: 'subscription_plan_changed', created_at: '2026-12-01T10:00:00Z', before_data: { plan: 'Profissional', amount: 79.9 }, after_data: { plan: 'Fundador', amount: 49.9, reason: 'preço de fundador' } },
+    { id: 'l2', company_id: 'c', action: 'subscription_renewed', created_at: '2026-12-01T11:00:00Z', before_data: { status: 'past_due', current_period_end: '2026-11-28' }, after_data: { status: 'active', current_period_end: '2026-12-31', reason: 'Pix recebido' } },
+  ];
+  const p = painel({ dados: { empresas: BASE, auditoria, usoDisponivel: true } });
+  p.render(); await tick();
+  const texto = content(p.render());
+  assert.ok(texto.includes('Plano e valor') && texto.includes('Ar Frio'));
+  assert.match(texto, /Profissional R\$\s?79,90 → Fundador R\$\s?49,90 · motivo: preço de fundador/);
+  assert.ok(texto.includes('Renovação ou pagamento') && texto.includes('Clima Certo'));
+  assert.match(texto, /Pagamento pendente → Ativa, vencimento 28\/11\/2026 → 31\/12\/2026 · motivo: Pix recebido/);
+});
+
+// ------------------------------------------------------------------ gerenciar assinatura
+function gerenciar(emp, api = {}) {
+  const chamadas = { renovar: [], plano: [], status: [], recarregar: 0 };
+  const h = harness('src/screens/PlatformAdmin.jsx', {
+    '../lib/platformApi': {
+      carregarPlataformaDB: async () => ({ empresas: [], auditoria: [] }),
+      renovarAssinaturaDB: async (...a) => { chamadas.renovar.push(a); if (api.renovar) return api.renovar(...a); },
+      definirPlanoDB: async (...a) => { chamadas.plano.push(a); if (api.plano) return api.plano(...a); },
+      mudarStatusPlataformaDB: async (...a) => { chamadas.status.push(a); },
+      funcaoAusente: (e) => e?.code === 'PGRST202',
+    },
+    '../lib/supabase': { mensagemErro: (e) => String(e?.message || e) },
+    './PlatformBetaInvites': { default: () => null },
+  });
+  const props = { empresa: emp, aoSalvar: async () => { chamadas.recarregar += 1; } };
+  return { render: () => h.render(h.exports.GerenciarAssinatura, props), chamadas };
+}
+const preencher = (tree, placeholder, valor) => nodes(tree).find((n) => n.type === 'input' && String(n.props.placeholder || '').startsWith(placeholder)).props.onChange({ target: { value: valor } });
+
+test('registrar pagamento: novo vencimento, situação ativa e motivo obrigatório; recarrega o painel', async () => {
+  const g = gerenciar(empresa('c', 'Clima Certo', 'pendente', dias(-3)));
+  let tree = g.render();
+  const salvar = () => nodes(tree).find((n) => n.type === 'button' && content(n) === 'Salvar renovação');
+  assert.equal(salvar().props.disabled, true, 'sem motivo não salva');
+  const dataPadrao = nodes(tree).find((n) => n.type === 'input' && n.props.type === 'date').props.value;
+  assert.equal(dataPadrao, dias(30), 'vencida: novo período conta de hoje');
+  preencher(tree, 'Ex.: Pix recebido', 'Pix recebido em 02/12');
+  tree = g.render();
+  nodes(tree).find((n) => n.type === 'form').props.onSubmit({ preventDefault() {} });
+  await tick();
+  assert.deepEqual(g.chamadas.renovar, [['c', dias(30), 'active', 'Pix recebido em 02/12']]);
+  assert.equal(g.chamadas.recarregar, 1);
+  assert.match(content(g.render()), /Assinatura de Clima Certo ativa até \d{2}\/\d{2}\/\d{4}\./);
+});
+
+test('estender trial: parte do vencimento atual quando ainda vale', () => {
+  const g = gerenciar(empresa('b', 'Bem Gelado', 'trial', dias(5)));
+  const tree = g.render();
+  assert.equal(nodes(tree).find((n) => n.type === 'input' && n.props.type === 'date').props.value, dias(35));
+  assert.equal(nodes(tree).find((n) => n.type === 'select').props.value, 'trial');
+});
+
+test('plano e valor: envia número e motivo; sem a 0118 explica em vez de quebrar', async () => {
+  const g = gerenciar(empresa('a', 'Ar Frio', 'ativa', dias(20)), { plano: async () => { throw { code: 'PGRST202', message: 'Could not find the function' }; } });
+  let tree = g.render();
+  nodes(tree).find((n) => n.type === 'input' && n.props.inputMode === 'decimal').props.onChange({ target: { value: '49,90' } });
+  tree = g.render();
+  preencher(tree, 'Ex.: preço de fundador', 'preço de fundador');
+  tree = g.render();
+  nodes(tree).filter((n) => n.type === 'form')[1].props.onSubmit({ preventDefault() {} });
+  await tick();
+  assert.deepEqual(g.chamadas.plano, [['a', 'Profissional', 49.9, 'preço de fundador']]);
+  assert.ok(content(g.render()).includes('Este ajuste fica disponível depois que a migration 0118 for aplicada neste banco.'));
+});
+
+test('suspender pede confirmação e explica o efeito; suspensa vencida só volta pela renovação', async () => {
+  const ativa = gerenciar(empresa('a', 'Ar Frio', 'ativa', dias(20)));
+  let tree = ativa.render();
+  find(tree, 'button', 'Suspender').props.onClick();
+  tree = ativa.render();
+  assert.equal(ativa.chamadas.status.length, 0, 'primeiro clique não suspende');
+  assert.ok(content(tree).includes('somente leitura') && content(tree).includes('Nenhum dado é apagado'));
+  await find(tree, 'button', 'Confirmar suspensão').props.onClick();
+  assert.deepEqual(ativa.chamadas.status, [['a', 'suspensa']]);
+
+  const vencida = gerenciar(empresa('d', 'Doce Brisa', 'suspensa', dias(-10)));
+  tree = vencida.render();
+  assert.equal(find(tree, 'button', 'Reativar'), undefined);
+  assert.ok(content(tree).includes('Período vencido: para reativar, registre o pagamento ou a renovação acima'));
+
+  const vigente = gerenciar(empresa('e', 'Eco Vento', 'cancelada', dias(30)));
+  tree = vigente.render();
+  await find(tree, 'button', 'Reativar').props.onClick();
+  assert.deepEqual(vigente.chamadas.status, [['e', 'ativa']]);
+});
+
+// ------------------------------------------------------------------ contratos
+test('contrato: RPCs auditadas, migration 0118 só para admin com MFA e regressão SQL no gate', () => {
+  const api = read('src/lib/platformApi.js');
+  for (const rpc of ['zt_platform_renew_subscription', 'zt_platform_set_subscription_plan', 'zt_platform_company_usage', 'zt_platform_set_subscription_status']) {
+    assert.match(api, new RegExp(`supabase\\.rpc\\('${rpc}'`), rpc);
+  }
+  assert.doesNotMatch(api, /from\('(subscriptions|document_usage_events|ai_usage_events)'\)\.(update|insert|delete|upsert)/, 'nada de escrita direta em assinatura ou uso');
+  const sql = read('supabase/0118_platform_commercial_admin.sql');
+  assert.equal((sql.match(/if not public\.zt_is_platform_admin\(\) then/g) || []).length, 2, 'as duas RPCs exigem admin (com MFA)');
+  assert.equal((sql.match(/security definer\nset search_path=''/g) || []).length, 2);
+  assert.match(sql, /revoke all on function public\.zt_platform_set_subscription_plan\(uuid,text,numeric,text\) from public, anon;/);
+  assert.match(sql, /revoke all on function public\.zt_platform_company_usage\(\) from public, anon;/);
+  assert.match(sql, /insert into public\.platform_audit_logs/);
+  assert.doesNotMatch(sql.replace(/--[^\n]*/g, ''), /from public\.(clients|quotes|quote_items|work_orders|financial_entries)\b/, 'uso agregado não lê dado de negócio');
+  assert.ok(read('scripts/run-sql-rls-ci.sh').includes('supabase/tests/v2_platform_commercial_admin_rollback.sql'));
+  const teste = read('supabase/tests/v2_platform_commercial_admin_rollback.sql');
+  assert.match(teste, /^begin;/m); assert.match(teste, /^rollback;\s*$/m);
+});

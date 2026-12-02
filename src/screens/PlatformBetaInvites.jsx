@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { criarConviteBetaDB, listarConvitesBetaDB, revogarConviteBetaDB } from "../lib/platformApi";
 import { mensagemErro } from "../lib/supabase";
 import { dataBR } from "../lib/subscriptionDisplay";
+import { redirectAuthAtual } from "../lib/authRedirect";
 
 const STATUS = {
   pending: ["Pendente", "bg-sky-50 text-sky-800"],
@@ -16,7 +17,10 @@ const dataHora = (v) => (v ? new Date(v).toLocaleString("pt-BR", { dateStyle: "s
 const mensagem = (e) => (["22023", "P0002", "42501"].includes(e?.code) && e?.message ? e.message : mensagemErro(e));
 
 /* Beta fechado: o administrador da plataforma (MFA) convida, acompanha e revoga.
-   Nada é enviado por e-mail: o operador passa https://beta.ziistec.com para a pessoa convidada. */
+   Nada é enviado por e-mail: o operador passa à pessoa o endereço DESTE ambiente (o mesmo em que o convite foi
+   criado). O convite vive no banco deste ambiente; mandar a pessoa para outro domínio (ex.: o do Beta) a faria se
+   cadastrar em outro banco, onde o convite não existe. */
+const linkDoAmbiente = () => redirectAuthAtual() || "o endereço da ZiisTec que você está usando agora";
 export default function PlatformBetaInvites() {
   const [convites, setConvites] = useState([]);
   const [email, setEmail] = useState("");
@@ -40,7 +44,7 @@ export default function PlatformBetaInvites() {
     try {
       const r = await criarConviteBetaDB(alvo, Number(dias));
       setAviso(r?.created
-        ? `Convite criado para ${r.email}, válido até ${dataHora(r.expires_at)}. Envie o link https://beta.ziistec.com para a pessoa.`
+        ? `Convite criado para ${r.email}, válido até ${dataHora(r.expires_at)}. Envie para a pessoa o link ${linkDoAmbiente()} e peça para criar a conta com este mesmo e-mail.`
         : `Já existe um convite pendente para ${r?.email || alvo}, válido até ${dataHora(r?.expires_at)}.`);
       setEmail("");
       await carregar();

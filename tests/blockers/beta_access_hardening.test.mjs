@@ -312,6 +312,7 @@ test('√°rea Beta do Platform Admin lista, cria (e-mail normalizado, 7 dias) e s√
     '../lib/platformApi': { listarConvitesBetaDB: async () => rows, revogarConviteBetaDB: async () => ({ changed: true }),
       criarConviteBetaDB: async (email, dias) => { created.push([email, dias]); return { created: true, email, expires_at: '2026-10-23T10:00:00Z' }; } },
     '../lib/supabase': { mensagemErro: e => String(e?.message || e) }, '../lib/subscriptionDisplay': display,
+    '../lib/authRedirect': { redirectAuthAtual: () => 'https://ziistec.com/' },
   });
   h.render(h.exports.default); await tick();
   let tree = h.render(h.exports.default);
@@ -322,6 +323,10 @@ test('√°rea Beta do Platform Admin lista, cria (e-mail normalizado, 7 dias) e s√
   tree = h.render(h.exports.default);
   await find(tree, 'form').props.onSubmit({ preventDefault() {} });
   assert.deepEqual(created, [['cliente@beta.com', 7]]);
+  // O link vem do ambiente atual (onde o convite foi gravado), nunca do dom√≠nio fixo do Beta.
+  const avisoConvite = content(h.render(h.exports.default));
+  assert.ok(avisoConvite.includes('Envie para a pessoa o link https://ziistec.com/'), avisoConvite.slice(0, 400));
+  assert.doesNotMatch(read('src/screens/PlatformBetaInvites.jsx'), /https:\/\/beta\.ziistec\.com/);
   const admin = read('src/screens/PlatformAdmin.jsx');
   assert.match(admin, /\[\['empresas','Empresas'\],\['beta','Beta'\]\]/);
   assert.match(admin, /aba==='beta'\?<PlatformBetaInvites \/>/);

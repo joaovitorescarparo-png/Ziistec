@@ -172,8 +172,8 @@ test('Gate: runner SQL/RLS, inventário de definers e verify:v2 cobrem o securit
   // -> 164 com as 0113-0115 corrigidas -> 171 com a 0116 -> 172 com a 0117. A prova
   // por migration da Central Técnica continua exata, e o inventário precisa citar
   // os três catálogos.
-  assert.ok(definers.includes("if v_total<>172 then raise exception 'RC1B_DEFINER_INVENTORY_DRIFT expected=172 actual=%',v_total; end if;"));
-  assert.ok(definers.includes('Cadeia: 149 (0112) -> 164 (0113-0115 corrigidas) -> 171 (0116) -> 172 (0117).'),
+  assert.ok(definers.includes("if v_total<>174 then raise exception 'RC1B_DEFINER_INVENTORY_DRIFT expected=174 actual=%',v_total; end if;"));
+  assert.ok(definers.includes('Cadeia: 149 (0112) -> 164 (0113-0115 corrigidas) -> 171 (0116) -> 172 (0117) -> 174 (0118).'),
     'o inventário registra a cadeia inteira, não só o número final');
   for (const nome of ['zt_publish_work_order_technical_case', 'zt_unpublish_work_order_technical_case',
     'zt_eq_guard_company_immutable', 'zt_eq_guard_document_official']) {
@@ -188,6 +188,8 @@ test('Gate: runner SQL/RLS, inventário de definers e verify:v2 cobrem o securit
   assert.equal(definerCount(read('supabase/0116_operations_dispatch.sql')), 7, 'a 0116 soma sete definers: 164 + 7 = 171');
   assert.equal(definerCount(read('supabase/0117_retroactive_service_registration.sql')), 1, 'a 0117 soma um definer: 171 + 1 = 172');
   assert.ok(definers.includes('zt_register_completed_work_order'), 'o inventário nomeia o definer da 0117');
+  assert.equal(definerCount(read('supabase/0118_platform_commercial_admin.sql')), 2, 'a 0118 soma dois definers: 172 + 2 = 174');
+  for (const nome of ['zt_platform_set_subscription_plan', 'zt_platform_company_usage']) assert.ok(definers.includes(nome), `o inventário nomeia o definer ${nome} da 0118`);
   assert.ok(read('scripts/run-sql-rls-ci.sh').includes('supabase/tests/v2_retroactive_service_rollback.sql'),
     'o gate SQL/RLS roda a regressão do registro retroativo');
 
@@ -212,6 +214,6 @@ test('Gate: runner SQL/RLS, inventário de definers e verify:v2 cobrem o securit
   assert.deepEqual(migrations.filter((f) => /^011[3-9]/.test(f)),
     ['0113_central_tecnica_foundation.sql', '0114_central_tecnica_search.sql',
       '0115_central_tecnica_os_and_cases.sql', '0116_operations_dispatch.sql',
-      '0117_retroactive_service_registration.sql'],
-    'a Central Técnica segue em 0113-0115, a 0116 é só o despacho e a 0117 só o registro retroativo');
+      '0117_retroactive_service_registration.sql', '0118_platform_commercial_admin.sql'],
+    'a Central Técnica segue em 0113-0115, a 0116 é só o despacho, a 0117 só o registro retroativo e a 0118 só a administração comercial');
 });

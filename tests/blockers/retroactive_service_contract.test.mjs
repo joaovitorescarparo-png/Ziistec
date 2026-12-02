@@ -112,9 +112,9 @@ test('a camada de dados chama a RPC oficial e nunca manda a empresa no corpo', (
     'nada de INSERT bruto fora do fluxo oficial');
 });
 
-test('a 0117 é a última migration, acrescenta só a RPC e não redefine o fluxo normal', () => {
+test('a 0117 acrescenta só a RPC e não redefine o fluxo normal; depois dela só a 0118 (administração comercial)', () => {
   const migrations = readdirSync(path.join(root, 'supabase')).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
-  assert.equal(migrations.at(-1), '0117_retroactive_service_registration.sql');
+  assert.deepEqual(migrations.slice(-2), ['0117_retroactive_service_registration.sql', '0118_platform_commercial_admin.sql']);
   assert.equal(migrations.filter((f) => f.startsWith('0117')).length, 1, 'número não reaproveitado');
   const sql = semComentariosSql(migration);
   assert.equal((sql.match(/create or replace function/g) || []).length, 1,

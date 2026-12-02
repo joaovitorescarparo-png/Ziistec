@@ -3,6 +3,9 @@ import { supabase } from './supabase';
 const check=(r)=>{if(r?.error) throw r.error; return r?.data;};
 const statusFromDb={trial:'trial',active:'ativa',past_due:'pendente',suspended:'suspensa',canceled:'cancelada'};
 
+/* RPC ainda não criada neste banco (migration 0118 não aplicada): a tela avisa em vez de quebrar. */
+export const funcaoAusente=(e)=>e?.code==='PGRST202'||e?.code==='42883'||/Could not find the function|does not exist/i.test(String(e?.message||''));
+
 export async function carregarPlataformaDB(){
   const [companies,subs,members,profiles,audit]=await Promise.all([
     supabase.from('companies').select('id,name,trade_name,owner_name,email,phone,created_at').order('created_at',{ascending:false}),
@@ -12,6 +15,10 @@ export async function carregarPlataformaDB(){
     supabase.from('platform_audit_logs').select('*').order('created_at',{ascending:false}).limit(30),
   ]);
   [companies,subs,members,profiles,audit].forEach(check);
+  // Uso agregado (0118): só contagens. Falha aqui não derruba o painel; a tela mostra o motivo.
+  const usoResp=await supabase.rpc('zt_platform_company_usage');
+  const usoDisponivel=!usoResp.error;
+  const uso=new Map((usoResp.data||[]).map(u=>[u.company_id,u]));
   const ps=new Map((profiles.data||[]).map(p=>[p.id,p]));
   const ss=new Map((subs.data||[]).map(s=>[s.company_id,s]));
   const empresas=(companies.data||[]).map(c=>{
@@ -19,13 +26,26 @@ export async function carregarPlataformaDB(){
     const owner=ms.find(m=>m.role==='owner');
     const p=owner?ps.get(owner.user_id):null;
     const s=ss.get(c.id)||null;
+    const u=uso.get(c.id)||null;
     return {
       id:c.id,nome:c.trade_name||c.name,responsavel:p?.full_name||c.owner_name||'',email:p?.email||c.email||'',telefone:p?.phone||c.phone||'',
-      criadaEm:(c.created_at||'').slice(0,10),ultimoAcesso:(p?.last_seen_at||'').slice(0,10)||null,usuarios:ms.length,
+      criadaEm:(c.created_at||'').slice(0,10),ultimoAcesso:(u?.ultimo_acesso||p?.last_seen_at||'').slice(0,10)||null,usuarios:ms.length,
+      proprietarios:ms.filter(m=>m.role==='owner').length,tecnicos:ms.filter(m=>m.role==='technician').length,
+      uso:u?{pdfsHoje:Number(u.pdfs_hoje||0),pdfs30:Number(u.pdfs_30_dias||0),ia30:Number(u.ia_30_dias||0)}:null,
       assinatura:s?{id:s.id,status:statusFromDb[s.status]||s.status,valor:Number(s.amount||0),plano:s.plan||'',inicio:s.current_period_start,fim:s.current_period_end}:null,
     };
   });
-  return {empresas,auditoria:audit.data||[]};
+  return {empresas,auditoria:audit.data||[],usoDisponivel,usoMotivo:usoDisponivel?null:(funcaoAusente(usoResp.error)?'migration':'erro')};
+}
+
+/* Cobrança manual: renovação/pagamento recebido (trial ou ativa, novo vencimento, motivo). RPC 0098, com auditoria. */
+export async function renovarAssinaturaDB(companyId,fim,status,motivo){
+  return check(await supabase.rpc('zt_platform_renew_subscription',{p_company:companyId,p_period_end:fim,p_status:status==='trial'?'trial':'active',p_reason:motivo}));
+}
+
+/* Plano e valor mensal combinados com o cliente (RPC 0118, com motivo e auditoria). */
+export async function definirPlanoDB(companyId,plano,valor,motivo){
+  return check(await supabase.rpc('zt_platform_set_subscription_plan',{p_company:companyId,p_plan:plano,p_amount:valor,p_reason:motivo}));
 }
 
 export async function mudarStatusPlataformaDB(companyId,status){
