@@ -51,12 +51,29 @@ begin
   -- 0118 (administração comercial da plataforma) adds two public definers, both with search_path='',
   --   no anon EXECUTE and platform-admin + MFA (aal2) checked inside: zt_platform_set_subscription_plan
   --   (plan/amount with reason and audit) and zt_platform_company_usage (aggregated counts only).
-  -- Cadeia: 149 (0112) -> 164 (0113-0115 corrigidas) -> 171 (0116) -> 172 (0117) -> 174 (0118).
-  if v_total<>174 then raise exception 'RC1B_DEFINER_INVENTORY_DRIFT expected=174 actual=%',v_total; end if;
+  -- 0119 is reserved for Cliente Zero (Ziis Manager) and is not in this branch.
+  -- 0120 (calendário comercial) adds no definer: zt_business_date/zt_business_today are invoker helpers in zt_private
+  --   without browser EXECUTE; the eight subscription rules it touches are replaced, not added.
+  -- 0121 (controles administrativos) adds one public definer, with search_path='', no anon EXECUTE and
+  --   platform-admin + MFA checked inside: zt_platform_cancel_subscription (reason + audit). The owner cancel/reactivate
+  --   definers in zt_private are replaced.
+  -- 0122 (projeção da assinatura) adds one public definer, with search_path='' and no anon EXECUTE:
+  --   zt_company_subscription (status/period to active members; plan/amount only to owner/admin).
+  -- Cadeia: 149 (0112) -> 164 (0113-0115 corrigidas) -> 171 (0116) -> 172 (0117) -> 174 (0118) -> 175 (0121) -> 176 (0122).
+  if v_total<>176 then raise exception 'RC1B_DEFINER_INVENTORY_DRIFT expected=176 actual=%',v_total; end if;
   if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
        where n.nspname='public' and p.proname in ('zt_platform_set_subscription_plan','zt_platform_company_usage')
          and p.prosecdef and p.proconfig @> array['search_path=""'] and not has_function_privilege('anon',p.oid,'EXECUTE'))<>2 then
     raise exception 'RC1B_COMMERCIAL_ADMIN_DEFINERS_MISSING';
+  end if;
+  if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='public' and p.proname in ('zt_platform_cancel_subscription','zt_company_subscription')
+         and p.prosecdef and p.proconfig @> array['search_path=""'] and not has_function_privilege('anon',p.oid,'EXECUTE'))<>2 then
+    raise exception 'RC1B_SUBSCRIPTION_V11_DEFINERS_MISSING';
+  end if;
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+              where n.nspname='zt_private' and p.proname in ('zt_business_date','zt_business_today') and p.prosecdef) then
+    raise exception 'RC1B_BUSINESS_CALENDAR_HELPER_IS_DEFINER';
   end if;
   if not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
                  where n.nspname='public' and p.proname='zt_register_completed_work_order'

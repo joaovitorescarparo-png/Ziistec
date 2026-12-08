@@ -162,7 +162,8 @@ test('Minha conta mostra identidade, empresa, papel, trial e Sair da conta; téc
   const sair = () => {};
   const mocks = { 'lucide-react': { LogOut: 'span', X: 'span' }, '../lib/subscriptionDisplay': display };
   const globals = { window: { addEventListener() {}, removeEventListener() {} } };
-  const fim = addDias(display.hojeISO(), 14);
+  // A assinatura conta dias pelo dia comercial (Brasília, 0120), não pelo fuso do aparelho.
+  const fim = addDias(display.hojeComercialISO(), 14);
   const owner = harness('src/components/MinhaConta.jsx', mocks, globals);
   const tree = owner.render(owner.exports.default, { nome: 'Ana Dona', email: 'ana@empresa.com', empresa: 'Ana Climatização', papel: 'proprietario',
     assinatura: { status: 'trial', plano: 'Profissional', valor: 79.9, proximaCobranca: fim }, mostrarAssinatura: true, sair, onFechar() {} });
@@ -328,8 +329,9 @@ test('área Beta do Platform Admin lista, cria (e-mail normalizado, 7 dias) e s�
   assert.ok(avisoConvite.includes('Envie para a pessoa o link https://ziistec.com/'), avisoConvite.slice(0, 400));
   assert.doesNotMatch(read('src/screens/PlatformBetaInvites.jsx'), /https:\/\/beta\.ziistec\.com/);
   const admin = read('src/screens/PlatformAdmin.jsx');
-  assert.match(admin, /\[\['empresas','Empresas'\],\['beta','Beta'\]\]/);
-  assert.match(admin, /aba==='beta'\?<PlatformBetaInvites \/>/);
+  // B9 (V1.1): a aba "Beta" virou "Convites"; a tela é a mesma, com acompanhamento por situação.
+  assert.match(admin, /\[\['empresas','Empresas'\],\['convites','Convites'\]\]/);
+  assert.match(admin, /aba==='convites'\?<PlatformBetaInvites \/>/);
   const api = read('src/lib/platformApi.js');
   for (const rpc of ['zt_platform_list_beta_invites', 'zt_platform_create_beta_invite', 'zt_platform_revoke_beta_invite']) assert.match(api, new RegExp(`supabase\\.rpc\\('${rpc}'`));
   const gate = read('src/screens/PlatformAdminGate.jsx');

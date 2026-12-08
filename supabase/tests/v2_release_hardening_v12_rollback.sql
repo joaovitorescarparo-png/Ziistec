@@ -328,7 +328,7 @@ begin
 end $$;
 reset role;
 -- Sem papel de dono ativo nem assinatura utilizável a cota recusa (assinatura vencida, como no vencimento do plano).
-update public.subscriptions set current_period_start = current_date - 40, current_period_end = current_date - 1 where company_id='20000000-0000-0000-0000-000000000001';
+update public.subscriptions set current_period_start = (now() at time zone 'America/Sao_Paulo')::date - 40, current_period_end = (now() at time zone 'America/Sao_Paulo')::date - 1 where company_id='20000000-0000-0000-0000-000000000001';
 select pg_temp.v12_as('10000000-0000-0000-0000-000000000001');
 do $$
 begin
@@ -339,7 +339,7 @@ begin
 end $$;
 reset role;
 -- Muitos PDFs em pouco tempo: trinta no minuto passam, o trigésimo primeiro é recusado.
-update public.subscriptions set current_period_end = current_date + 30 where company_id='20000000-0000-0000-0000-000000000001';
+update public.subscriptions set current_period_end = (now() at time zone 'America/Sao_Paulo')::date + 30 where company_id='20000000-0000-0000-0000-000000000001';
 select pg_temp.v12_as('10000000-0000-0000-0000-000000000001');
 do $$
 declare i int; v_last text:='ok';

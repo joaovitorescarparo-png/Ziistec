@@ -69,9 +69,9 @@ select company_a,'__PR_A__',false from zt_pr
 union all select company_b,'__PR_B__',false from zt_pr
 union all select company_c,'__PR_C__',false from zt_pr;
 insert into public.subscriptions(company_id,status,current_period_start,current_period_end)
-select company_a,'trial'::public.zt_sub_status,current_date,current_date+14 from zt_pr
-union all select company_b,'trial'::public.zt_sub_status,current_date,current_date+14 from zt_pr
-union all select company_c,'trial'::public.zt_sub_status,current_date,current_date+14 from zt_pr
+select company_a,'trial'::public.zt_sub_status,(now() at time zone 'America/Sao_Paulo')::date,(now() at time zone 'America/Sao_Paulo')::date+14 from zt_pr
+union all select company_b,'trial'::public.zt_sub_status,(now() at time zone 'America/Sao_Paulo')::date,(now() at time zone 'America/Sao_Paulo')::date+14 from zt_pr
+union all select company_c,'trial'::public.zt_sub_status,(now() at time zone 'America/Sao_Paulo')::date,(now() at time zone 'America/Sao_Paulo')::date+14 from zt_pr
 on conflict (company_id) do update set status=excluded.status,
   current_period_start=excluded.current_period_start,current_period_end=excluded.current_period_end;
 insert into public.company_members(company_id,user_id,role,status)
@@ -82,11 +82,11 @@ insert into public.clients(company_id,name,phone,address)
 select company_a,'Cliente Beta PR','1130000301','Rua Beta, 1' from zt_pr;
 
 -- Estados de partida: A com trial vencido, B cancelada e vencida, C com trial vigente iniciado há 5 dias.
-update public.subscriptions set current_period_start=current_date-30,current_period_end=current_date-1
+update public.subscriptions set current_period_start=(now() at time zone 'America/Sao_Paulo')::date-30,current_period_end=(now() at time zone 'America/Sao_Paulo')::date-1
  where company_id=(select company_a from zt_pr);
-update public.subscriptions set status='canceled',canceled_at=now(),current_period_start=current_date-60,current_period_end=current_date-30
+update public.subscriptions set status='canceled',canceled_at=now(),current_period_start=(now() at time zone 'America/Sao_Paulo')::date-60,current_period_end=(now() at time zone 'America/Sao_Paulo')::date-30
  where company_id=(select company_b from zt_pr);
-update public.subscriptions set current_period_start=current_date-5,current_period_end=current_date+9
+update public.subscriptions set current_period_start=(now() at time zone 'America/Sao_Paulo')::date-5,current_period_end=(now() at time zone 'America/Sao_Paulo')::date+9
  where company_id=(select company_c from zt_pr);
 update zt_pr set
   company_a_md5=(select md5(to_jsonb(c)::text) from public.companies c where c.id=zt_pr.company_a),
@@ -114,15 +114,15 @@ do $$
 declare t zt_pr%rowtype;
 begin
   select * into t from zt_pr;
-  insert into zt_pr_calls values('owner',pg_temp.renew_as(t.owner_id,'aal2',t.company_a,current_date+30,'trial','Beta: extensão'));
-  insert into zt_pr_calls values('outsider',pg_temp.renew_as(t.outsider_id,'aal2',t.company_a,current_date+30,'trial','Beta: extensão'));
-  insert into zt_pr_calls values('admin_aal1',pg_temp.renew_as(t.admin_id,'aal1',t.company_a,current_date+30,'trial','Beta: extensão'));
-  insert into zt_pr_calls values('past',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,current_date-1,'trial','Beta: extensão'));
-  insert into zt_pr_calls values('too_far',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,current_date+401,'trial','Beta: extensão'));
-  insert into zt_pr_calls values('bad_status',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,current_date+30,'suspended','Beta: extensão'));
-  insert into zt_pr_calls values('no_reason',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,current_date+30,'trial','  '));
-  insert into zt_pr_calls values('unknown',pg_temp.renew_as(t.admin_id,'aal2',gen_random_uuid(),current_date+30,'trial','Beta: extensão'));
-  insert into zt_pr_calls values('null_company',pg_temp.renew_as(t.admin_id,'aal2',null,current_date+30,'trial','Beta: extensão'));
+  insert into zt_pr_calls values('owner',pg_temp.renew_as(t.owner_id,'aal2',t.company_a,(now() at time zone 'America/Sao_Paulo')::date+30,'trial','Beta: extensão'));
+  insert into zt_pr_calls values('outsider',pg_temp.renew_as(t.outsider_id,'aal2',t.company_a,(now() at time zone 'America/Sao_Paulo')::date+30,'trial','Beta: extensão'));
+  insert into zt_pr_calls values('admin_aal1',pg_temp.renew_as(t.admin_id,'aal1',t.company_a,(now() at time zone 'America/Sao_Paulo')::date+30,'trial','Beta: extensão'));
+  insert into zt_pr_calls values('past',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,(now() at time zone 'America/Sao_Paulo')::date-1,'trial','Beta: extensão'));
+  insert into zt_pr_calls values('too_far',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,(now() at time zone 'America/Sao_Paulo')::date+401,'trial','Beta: extensão'));
+  insert into zt_pr_calls values('bad_status',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,(now() at time zone 'America/Sao_Paulo')::date+30,'suspended','Beta: extensão'));
+  insert into zt_pr_calls values('no_reason',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,(now() at time zone 'America/Sao_Paulo')::date+30,'trial','  '));
+  insert into zt_pr_calls values('unknown',pg_temp.renew_as(t.admin_id,'aal2',gen_random_uuid(),(now() at time zone 'America/Sao_Paulo')::date+30,'trial','Beta: extensão'));
+  insert into zt_pr_calls values('null_company',pg_temp.renew_as(t.admin_id,'aal2',null,(now() at time zone 'America/Sao_Paulo')::date+30,'trial','Beta: extensão'));
 end $$;
 reset role;
 
@@ -132,7 +132,7 @@ declare t zt_pr%rowtype; v jsonb;
 begin
   select * into t from zt_pr;
   begin
-    v:=public.zt_platform_renew_subscription(t.company_a,current_date+30,'trial','Beta: extensão');
+    v:=public.zt_platform_renew_subscription(t.company_a,(now() at time zone 'America/Sao_Paulo')::date+30,'trial','Beta: extensão');
   exception when others then v:=jsonb_build_object('error',sqlstate);
   end;
   insert into zt_pr_calls values('anon',v);
@@ -161,7 +161,7 @@ begin
     and (select result->>'error' from zt_pr_calls where name='unknown')='P0002',
     (select jsonb_object_agg(name,result)::text from zt_pr_calls where name in ('past','too_far','bad_status','no_reason','null_company','unknown')));
   perform pg_temp.record_result('05_recusas_nao_alteram_nada',
-    pg_temp.sub(t.company_a) @> jsonb_build_object('status','trial','start',current_date-30,'end',current_date-1)
+    pg_temp.sub(t.company_a) @> jsonb_build_object('status','trial','start',(now() at time zone 'America/Sao_Paulo')::date-30,'end',(now() at time zone 'America/Sao_Paulo')::date-1)
     and pg_temp.renewals(t.company_a)=0
     and not exists(select 1 from public.platform_audit_logs a where a.company_id in (t.company_a,t.company_b,t.company_c)),
     pg_temp.sub(t.company_a)::text);
@@ -175,10 +175,10 @@ do $$
 declare t zt_pr%rowtype;
 begin
   select * into t from zt_pr;
-  insert into zt_pr_calls values('renew_a',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,current_date+30,'trial','Beta: extensão do teste'));
-  insert into zt_pr_calls values('renew_a_retry',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,current_date+30,'trial','Beta: extensão do teste'));
-  insert into zt_pr_calls values('reactivate_b',pg_temp.renew_as(t.admin_id,'aal2',t.company_b,current_date+365,'active','Beta pago: reativação'));
-  insert into zt_pr_calls values('extend_c',pg_temp.renew_as(t.admin_id,'aal2',t.company_c,current_date+40,'active','Beta pago: primeira mensalidade'));
+  insert into zt_pr_calls values('renew_a',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,(now() at time zone 'America/Sao_Paulo')::date+30,'trial','Beta: extensão do teste'));
+  insert into zt_pr_calls values('renew_a_retry',pg_temp.renew_as(t.admin_id,'aal2',t.company_a,(now() at time zone 'America/Sao_Paulo')::date+30,'trial','Beta: extensão do teste'));
+  insert into zt_pr_calls values('reactivate_b',pg_temp.renew_as(t.admin_id,'aal2',t.company_b,(now() at time zone 'America/Sao_Paulo')::date+365,'active','Beta pago: reativação'));
+  insert into zt_pr_calls values('extend_c',pg_temp.renew_as(t.admin_id,'aal2',t.company_c,(now() at time zone 'America/Sao_Paulo')::date+40,'active','Beta pago: primeira mensalidade'));
 end $$;
 reset role;
 
@@ -202,7 +202,7 @@ begin
   select * into a from public.platform_audit_logs x where x.company_id=t.company_a and x.action='subscription_renewed';
   perform pg_temp.record_result('07_renova_trial_vencido_preservando_dados',
     (select result from zt_pr_calls where name='renew_a') @> jsonb_build_object('changed',true,'status','trial')
-    and pg_temp.sub(t.company_a) @> jsonb_build_object('status','trial','start',current_date,'end',current_date+30,'canceled',false)
+    and pg_temp.sub(t.company_a) @> jsonb_build_object('status','trial','start',(now() at time zone 'America/Sao_Paulo')::date,'end',(now() at time zone 'America/Sao_Paulo')::date+30,'canceled',false)
     and pg_temp.sub_fixed(t.company_a)=t.sub_a_fixed
     and (select md5(to_jsonb(c)::text) from public.companies c where c.id=t.company_a)=t.company_a_md5
     and (select md5(to_jsonb(c)::text) from public.clients c where c.company_id=t.company_a)=t.client_a_md5
@@ -211,18 +211,18 @@ begin
   perform pg_temp.record_result('08_auditoria_unica_e_retry_sem_efeito',
     (select result from zt_pr_calls where name='renew_a_retry') @> jsonb_build_object('changed',false,'status','trial')
     and pg_temp.renewals(t.company_a)=1 and a.actor_id=t.admin_id
-    and a.before_data @> jsonb_build_object('status','trial','current_period_end',current_date-1)
-    and a.after_data @> jsonb_build_object('status','trial','current_period_end',current_date+30,'reason','Beta: extensão do teste'),
+    and a.before_data @> jsonb_build_object('status','trial','current_period_end',(now() at time zone 'America/Sao_Paulo')::date-1)
+    and a.after_data @> jsonb_build_object('status','trial','current_period_end',(now() at time zone 'America/Sao_Paulo')::date+30,'reason','Beta: extensão do teste'),
     coalesce(to_jsonb(a)::text,'sem auditoria'));
   perform pg_temp.record_result('09_proprietario_volta_a_operar', (select result from zt_pr_calls where name='owner_write_after')=jsonb_build_object('ok',true),
     (select result::text from zt_pr_calls where name='owner_write_after'));
   perform pg_temp.record_result('10_reativa_cancelada',
     (select result from zt_pr_calls where name='reactivate_b') @> jsonb_build_object('changed',true,'status','active')
-    and pg_temp.sub(t.company_b) @> jsonb_build_object('status','active','start',current_date,'end',current_date+365,'canceled',false)
+    and pg_temp.sub(t.company_b) @> jsonb_build_object('status','active','start',(now() at time zone 'America/Sao_Paulo')::date,'end',(now() at time zone 'America/Sao_Paulo')::date+365,'canceled',false)
     and pg_temp.renewals(t.company_b)=1,
     pg_temp.sub(t.company_b)::text);
   perform pg_temp.record_result('11_periodo_vigente_estende_sem_mudar_inicio',
-    pg_temp.sub(t.company_c) @> jsonb_build_object('status','active','start',current_date-5,'end',current_date+40,'canceled',false)
+    pg_temp.sub(t.company_c) @> jsonb_build_object('status','active','start',(now() at time zone 'America/Sao_Paulo')::date-5,'end',(now() at time zone 'America/Sao_Paulo')::date+40,'canceled',false)
     and pg_temp.renewals(t.company_c)=1,
     pg_temp.sub(t.company_c)::text);
 end $$;

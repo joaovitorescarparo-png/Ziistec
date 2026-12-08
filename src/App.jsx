@@ -219,7 +219,8 @@ export default function App() {
     const assinatura = s.assinatura
       ? {
           id: s.assinatura.id, empresaId: s.assinatura.company_id,
-          plano: s.assinatura.plan, valor: Number(s.assinatura.amount),
+          // Técnico recebe só situação e período (0122): sem plano e sem valor.
+          plano: s.assinatura.plan ?? null, valor: s.assinatura.amount == null ? null : Number(s.assinatura.amount),
           status: STATUS_ASSINATURA[s.assinatura.status] || "ativa",
           inicio: s.assinatura.current_period_start,
           proximaCobranca: s.assinatura.current_period_end,

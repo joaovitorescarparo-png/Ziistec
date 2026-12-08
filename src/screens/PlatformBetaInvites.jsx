@@ -16,7 +16,7 @@ const dataHora = (v) => (v ? new Date(v).toLocaleString("pt-BR", { dateStyle: "s
 // As mensagens das RPCs de convite são de produto (sem detalhe interno); as demais seguem o tradutor padrão.
 const mensagem = (e) => (["22023", "P0002", "42501"].includes(e?.code) && e?.message ? e.message : mensagemErro(e));
 
-/* Beta fechado: o administrador da plataforma (MFA) convida, acompanha e revoga.
+/* Convites de proprietário: o administrador da plataforma (MFA) convida, acompanha por situação e revoga.
    Nada é enviado por e-mail: o operador passa à pessoa o endereço DESTE ambiente (o mesmo em que o convite foi
    criado). O convite vive no banco deste ambiente; mandar a pessoa para outro domínio (ex.: o do Beta) a faria se
    cadastrar em outro banco, onde o convite não existe. */
@@ -29,6 +29,7 @@ export default function PlatformBetaInvites() {
   const [aviso, setAviso] = useState(null);
   const [ocupado, setOcupado] = useState(null);
   const [revogando, setRevogando] = useState(null);
+  const [filtro, setFiltro] = useState("todos");
 
   const carregar = async () => {
     try { setErro(null); setConvites(await listarConvitesBetaDB()); }
@@ -63,14 +64,16 @@ export default function PlatformBetaInvites() {
     finally { setOcupado(null); }
   };
 
-  const pendentes = convites.filter((c) => c.status === "pending").length;
-  const usados = convites.filter((c) => c.status === "used").length;
+  // Acompanhamento por situação (pendente, utilizado, expirado, revogado), com a contagem de cada uma.
+  const contagem = (st) => convites.filter((c) => c.status === st).length;
+  const FILTROS = [["todos", "Todos", convites.length], ...["pending", "used", "expired", "revoked"].map((st) => [st, STATUS[st][0] + "s", contagem(st)])];
+  const visiveis = filtro === "todos" ? convites : convites.filter((c) => c.status === filtro);
 
   return (
-    <section aria-label="Convites do beta">
+    <section aria-label="Convites de proprietário">
       <div className="mb-5">
-        <h2 className="text-lg font-semibold">Beta fechado</h2>
-        <p className="text-sm text-slate-500 mt-1">Só e-mails convidados criam uma empresa nova. Técnicos convidados por uma empresa não precisam de convite beta.</p>
+        <h2 className="text-lg font-semibold">Convites</h2>
+        <p className="text-sm text-slate-500 mt-1">Só e-mails convidados criam uma empresa nova. Técnicos convidados por uma empresa não precisam deste convite.</p>
       </div>
 
       <form onSubmit={criar} className="bg-white rounded-2xl ring-1 ring-slate-200/70 p-5 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
@@ -95,9 +98,16 @@ export default function PlatformBetaInvites() {
       {erro && <div role="alert" className="mt-4 rounded-xl bg-rose-50 ring-1 ring-rose-200 text-rose-800 px-4 py-3 text-sm">{erro}</div>}
       {aviso && <div role="status" className="mt-4 rounded-xl bg-teal-50 ring-1 ring-teal-200 text-teal-900 px-4 py-3 text-sm break-words">{aviso}</div>}
 
-      <p className="mt-5 mb-3 text-xs text-slate-500">{convites.length} convite{convites.length === 1 ? "" : "s"} · {pendentes} pendente{pendentes === 1 ? "" : "s"} · {usados} utilizado{usados === 1 ? "" : "s"}</p>
+      <div className="mt-5 mb-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar convites por situação">
+        {FILTROS.map(([k, l, n]) => (
+          <button key={k} type="button" aria-pressed={filtro === k} onClick={() => setFiltro(k)}
+            className={`min-h-11 rounded-full px-3.5 text-xs font-medium ring-1 ${filtro === k ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}>
+            {l} · {n}
+          </button>
+        ))}
+      </div>
       <div className="bg-white rounded-2xl ring-1 ring-slate-200/70 overflow-hidden divide-y divide-slate-100">
-        {convites.length === 0 ? <p className="p-6 text-sm text-slate-500">Nenhum convite criado.</p> : convites.map((c) => {
+        {visiveis.length === 0 ? <p className="p-6 text-sm text-slate-500">{convites.length === 0 ? "Nenhum convite criado." : "Nenhum convite nesta situação."}</p> : visiveis.map((c) => {
           const [rotulo, cor] = STATUS[c.status] || [c.status, "bg-slate-100 text-slate-600"];
           return (
             <div key={c.id} className="p-5 flex flex-col md:flex-row md:items-start justify-between gap-3">

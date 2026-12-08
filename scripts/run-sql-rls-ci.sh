@@ -120,6 +120,9 @@ regressions=(
   supabase/tests/v2_operations_central_cross_feature_rollback.sql
   supabase/tests/v2_retroactive_service_rollback.sql
   supabase/tests/v2_platform_commercial_admin_rollback.sql
+  supabase/tests/v2_subscription_business_calendar_rollback.sql
+  supabase/tests/v2_subscription_admin_controls_rollback.sql
+  supabase/tests/v2_subscription_member_projection_rollback.sql
 )
 
 # Falha de regressão também vira anotação do GitHub (legível sem baixar o log do job).

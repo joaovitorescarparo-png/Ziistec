@@ -225,7 +225,7 @@ test('cobrança manual: trial vencido bloqueia escrita (leitura continua); renov
   const E = estado.empresa;
   const novoCliente = (nome) => sb.from('clients').insert({ company_id: E, name: nome });
 
-  sql(`update public.subscriptions set current_period_start = current_date - 15, current_period_end = current_date - 1 where company_id='${E}'`);
+  sql(`update public.subscriptions set current_period_start = (now() at time zone 'America/Sao_Paulo')::date - 15, current_period_end = (now() at time zone 'America/Sao_Paulo')::date - 1 where company_id='${E}'`);
   assert.equal((await sb.rpc('zt_refresh_subscription_status', { p_company: E })).data, 'suspended', 'trial vencido vira suspensa');
   assert.ok((await novoCliente('Bloqueado 1')).error, 'escrita bloqueada');
   assert.ok(((await sb.from('clients').select('id').eq('company_id', E)).data || []).length >= 1, 'leitura continua');

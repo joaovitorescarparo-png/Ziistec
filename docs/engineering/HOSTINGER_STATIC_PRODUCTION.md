@@ -23,6 +23,9 @@ O mesmo frontend da `main` roda em dois lugares, os dois apontando para o **mesm
 
 - O `dist/.htaccess` gerado faz o fallback da SPA para o `index.html`, deixa arquivo existente sair como está e devolve **404** para `/api/*` e asset ausente em `/assets/` (nunca HTML com 200). Também repete os cabeçalhos do `vercel.json`, com CSP + `frame-ancestors 'none'`.
 - A Hostinger pode gerar o próprio `.htaccess` no deploy. Se isso acontecer, o fallback da SPA dela continua valendo e a segurança não depende do arquivo: a CSP está na `<meta>` e o app se recusa a montar dentro de iframe (`src/main.jsx`).
+- **O `.htaccess` de Production foi ajustado à mão (redirecionamento do `www` e HSTS) e não pode ser sobrescrito.** Publique
+  pelo pacote de `npm run package:hostinger -- <pasta>`, que nunca leva `.htaccess`. Não use o deploy por Git da
+  Hostinger, que publica o `dist/` inteiro. Procedimento em `COMMERCIAL_RELEASE_V1_1.md`, seção 4.
 
 ## `/api` fora da Vercel
 

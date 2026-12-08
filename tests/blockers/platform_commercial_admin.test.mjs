@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { harness, content, find, nodes, read, tick } from './support/react-harness.mjs';
+import * as display from '../../src/lib/subscriptionDisplay.js';
+import * as dates from '../../src/lib/dates.js';
 
 /*
   Primeiros 10 clientes pagantes: o administrador da plataforma (MFA) acompanha empresas e assinaturas e faz a
@@ -8,9 +10,8 @@ import { harness, content, find, nodes, read, tick } from './support/react-harne
   O painel não lê dado de negócio das empresas.
 */
 
-const hoje = new Date();
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const dias = (n) => { const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + n); return iso(d); };
+// Dias contados do dia comercial (Brasília), o mesmo que o painel e o banco usam (0120).
+const dias = (n) => dates.addDiasISO(dates.hojeComercialISO(), n);
 const empresa = (id, nome, status, fim, extra = {}) => ({
   id, nome, responsavel: `Dono ${nome}`, email: `${id}@exemplo.invalid`, telefone: '', criadaEm: '2026-11-01', ultimoAcesso: '2026-12-01',
   usuarios: 2, proprietarios: 1, tecnicos: 1, uso: { pdfsHoje: 3, pdfs30: 40, ia30: 0 },
@@ -26,8 +27,9 @@ const BASE = [
 
 function painel({ dados = { empresas: BASE, auditoria: [], usoDisponivel: true, usoMotivo: null } } = {}) {
   const h = harness('src/screens/PlatformAdmin.jsx', {
-    '../lib/platformApi': { carregarPlataformaDB: async () => dados, mudarStatusPlataformaDB: async () => {}, renovarAssinaturaDB: async () => {}, definirPlanoDB: async () => {}, funcaoAusente: () => false },
+    '../lib/platformApi': { carregarPlataformaDB: async () => dados, mudarStatusPlataformaDB: async () => {}, renovarAssinaturaDB: async () => {}, definirPlanoDB: async () => {}, cancelarAssinaturaPlataformaDB: async () => {}, funcaoAusente: () => false },
     '../lib/supabase': { mensagemErro: (e) => String(e?.message || e) },
+    '../lib/dates': dates,
     './PlatformBetaInvites': { default: () => null },
   });
   return { render: () => h.render(h.exports.default, { perfil: { email: 'admin@exemplo.invalid' }, sair() {} }) };
@@ -74,22 +76,101 @@ test('auditoria legível: ação, empresa e resumo com motivo', async () => {
   const texto = content(p.render());
   assert.ok(texto.includes('Plano e valor') && texto.includes('Ar Frio'));
   assert.match(texto, /Profissional R\$\s?79,90 → Fundador R\$\s?49,90 · motivo: preço de fundador/);
-  assert.ok(texto.includes('Renovação ou pagamento') && texto.includes('Clima Certo'));
+  // A renovação registra período; não é rotulada como pagamento (V1.1).
+  assert.ok(texto.includes('Renovação registrada') && texto.includes('Clima Certo'));
+  assert.doesNotMatch(texto, /Renovação ou pagamento/);
   assert.match(texto, /Pagamento pendente → Ativa, vencimento 28\/11\/2026 → 31\/12\/2026 · motivo: Pix recebido/);
+});
+
+// ------------------------------------------------------------------ situação efetiva (vencida sem refresh)
+// O banco só grava past_due/suspended quando alguém da empresa abre o app (refresh preguiçoso), mas o gate de
+// escrita já bloqueia pelo período. Homologação (08/12/2026): cliente que parou de pagar e não abriu o app aparecia
+// "Ativa", entrava no MRR e sumia do filtro "Pagamento pendente". O painel usa a mesma regra do refresh, sem gravar.
+test('situação efetiva: active vencida = pendente; trial vencido = suspensa; o dia do vencimento ainda vale', () => {
+  const h = '2026-12-08';
+  assert.equal(display.statusEfetivoAssinatura('active', '2026-12-07', h), 'past_due');
+  assert.equal(display.statusEfetivoAssinatura('trial', '2026-12-07', h), 'suspended');
+  assert.equal(display.statusEfetivoAssinatura('active', '2026-12-08', h), 'active');
+  assert.equal(display.statusEfetivoAssinatura('trial', '2026-12-22', h), 'trial');
+  assert.equal(display.statusEfetivoAssinatura('active', null, h), 'active', 'sem vencimento definido não vence');
+  for (const st of ['past_due', 'suspended', 'canceled']) assert.equal(display.statusEfetivoAssinatura(st, '2026-01-01', h), st);
+});
+
+function supabaseFalso(tabelas) {
+  const consulta = (linhas) => { const q = { select: () => q, order: () => q, eq: () => q, limit: () => q, then: (ok, falha) => Promise.resolve({ data: linhas, error: null }).then(ok, falha) }; return q; };
+  return { from: (t) => consulta(tabelas[t] || []), rpc: async () => ({ data: [], error: null }) };
+}
+
+test('painel: assinatura vencida que ninguém abriu sai de Ativas e do MRR e entra em Pagamento pendente', async () => {
+  const sub = (id, status, fim) => ({ id: `s-${id}`, company_id: id, status, amount: 79.9, plan: 'ZiisTec Mensal', current_period_start: dias(-31), current_period_end: fim, created_at: '2026-11-01T12:00:00Z' });
+  const fake = supabaseFalso({
+    companies: ['paga', 'vencida', 'hoje', 'teste-acabou'].map((id) => ({ id, name: id, created_at: '2026-11-01T12:00:00Z' })),
+    subscriptions: [sub('paga', 'active', dias(20)), sub('vencida', 'active', dias(-1)), sub('hoje', 'active', dias(0)), sub('teste-acabou', 'trial', dias(-2))],
+  });
+  const api = harness('src/lib/platformApi.js', { './supabase': { supabase: fake }, './subscriptionDisplay': display, './dates': dates }).exports;
+  const dados = await api.carregarPlataformaDB();
+  const st = Object.fromEntries(dados.empresas.map((e) => [e.id, e.assinatura.status]));
+  assert.deepEqual(st, { paga: 'ativa', vencida: 'pendente', hoje: 'ativa', 'teste-acabou': 'suspensa' });
+
+  const h = harness('src/screens/PlatformAdmin.jsx', {
+    '../lib/platformApi': { ...api, carregarPlataformaDB: async () => dados },
+    '../lib/supabase': { mensagemErro: (e) => String(e?.message || e) },
+    '../lib/dates': dates,
+    './PlatformBetaInvites': { default: () => null },
+  });
+  const render = () => h.render(h.exports.default, { perfil: { email: 'admin@exemplo.invalid' }, sair() {} });
+  render(); await tick();
+  let tree = render();
+  for (const [k, v] of [['Ativas', '2'], ['Pagamento pendente', '1'], ['Suspensas', '1']]) {
+    assert.ok(nodes(tree).find((n) => n.type === 'div' && content(n) === `${k}${v}`), `${k}: ${v}`);
+  }
+  const mrr = nodes(tree).find((n) => n.type === 'div' && content(n).startsWith('Receita mensal contratada'));
+  assert.match(content(mrr), /R\$\s?159,80$/, 'MRR só das duas ativas dentro do período');
+  find(tree, 'button', 'Pagamento pendente').props.onClick();
+  tree = render();
+  assert.ok(content(tree).includes('vencida') && !content(tree).includes('paga'), 'a vencida aparece para cobrança');
+});
+
+test('auditoria: convites e mudança de status em português, sem placeholder de empresa', async () => {
+  const auditoria = [
+    { id: 'c1', company_id: null, action: 'beta_invite_created', created_at: '2026-12-08T00:36:27Z', before_data: null, after_data: { email: 'novo@exemplo.invalid', expires_at: '2026-12-15T12:00:00Z' } },
+    { id: 'c2', company_id: null, action: 'beta_invite_revoked', created_at: '2026-12-08T00:36:28Z', before_data: { email: 'saiu@exemplo.invalid', status: 'pending' }, after_data: { status: 'revoked' } },
+    { id: 's1', company_id: 'a', action: 'subscription_status_changed', created_at: '2026-12-08T00:37:00Z', before_data: { status: 'active' }, after_data: { status: 'suspended' } },
+  ];
+  const p = painel({ dados: { empresas: BASE, auditoria, usoDisponivel: true } });
+  p.render(); await tick();
+  const texto = content(p.render());
+  assert.ok(texto.includes('Convite criado · Convites') && texto.includes('novo@exemplo.invalid · válido até 15/12/2026'));
+  assert.ok(texto.includes('Convite revogado · Convites') && texto.includes('saiu@exemplo.invalid'));
+  assert.ok(texto.includes('Ativa → Suspensa'));
+  assert.doesNotMatch(texto, /beta_invite_|active → suspended| · empresa · /);
+});
+
+test('datas do painel no fuso local: cadastro e último acesso não avançam um dia depois das 21h', async () => {
+  const fake = supabaseFalso({
+    companies: [{ id: 'x', name: 'X', created_at: '2026-12-08T00:36:00Z' }],
+    subscriptions: [{ id: 's', company_id: 'x', status: 'trial', amount: 79.9, plan: 'Profissional', current_period_start: '2026-12-07', current_period_end: '2026-12-21', created_at: '2026-12-08T00:36:00Z' }],
+  });
+  const api = harness('src/lib/platformApi.js', { './supabase': { supabase: fake }, './subscriptionDisplay': display, './dates': dates }).exports;
+  const [e] = (await api.carregarPlataformaDB()).empresas;
+  assert.equal(e.criadaEm, dates.dataLocalISO(new Date('2026-12-08T00:36:00Z')));
+  assert.doesNotMatch(read('src/lib/platformApi.js'), /\.slice\(0,10\)/, 'nada de cortar timestamp UTC como data');
 });
 
 // ------------------------------------------------------------------ gerenciar assinatura
 function gerenciar(emp, api = {}) {
-  const chamadas = { renovar: [], plano: [], status: [], recarregar: 0 };
+  const chamadas = { renovar: [], plano: [], status: [], cancelar: [], recarregar: 0 };
   const h = harness('src/screens/PlatformAdmin.jsx', {
     '../lib/platformApi': {
       carregarPlataformaDB: async () => ({ empresas: [], auditoria: [] }),
       renovarAssinaturaDB: async (...a) => { chamadas.renovar.push(a); if (api.renovar) return api.renovar(...a); },
       definirPlanoDB: async (...a) => { chamadas.plano.push(a); if (api.plano) return api.plano(...a); },
       mudarStatusPlataformaDB: async (...a) => { chamadas.status.push(a); },
+      cancelarAssinaturaPlataformaDB: async (...a) => { chamadas.cancelar.push(a); if (api.cancelar) return api.cancelar(...a); },
       funcaoAusente: (e) => e?.code === 'PGRST202',
     },
     '../lib/supabase': { mensagemErro: (e) => String(e?.message || e) },
+    '../lib/dates': dates,
     './PlatformBetaInvites': { default: () => null },
   });
   const props = { empresa: emp, aoSalvar: async () => { chamadas.recarregar += 1; } };
@@ -97,20 +178,20 @@ function gerenciar(emp, api = {}) {
 }
 const preencher = (tree, placeholder, valor) => nodes(tree).find((n) => n.type === 'input' && String(n.props.placeholder || '').startsWith(placeholder)).props.onChange({ target: { value: valor } });
 
-test('registrar pagamento: novo vencimento, situação ativa e motivo obrigatório; recarrega o painel', async () => {
+test('registrar renovação: novo vencimento, situação ativa e motivo obrigatório; recarrega o painel', async () => {
   const g = gerenciar(empresa('c', 'Clima Certo', 'pendente', dias(-3)));
   let tree = g.render();
   const salvar = () => nodes(tree).find((n) => n.type === 'button' && content(n) === 'Salvar renovação');
   assert.equal(salvar().props.disabled, true, 'sem motivo não salva');
   const dataPadrao = nodes(tree).find((n) => n.type === 'input' && n.props.type === 'date').props.value;
   assert.equal(dataPadrao, dias(30), 'vencida: novo período conta de hoje');
-  preencher(tree, 'Ex.: Pix recebido', 'Pix recebido em 02/12');
+  preencher(tree, 'Ex.: mensalidade', 'Pix recebido em 02/12');
   tree = g.render();
   nodes(tree).find((n) => n.type === 'form').props.onSubmit({ preventDefault() {} });
   await tick();
   assert.deepEqual(g.chamadas.renovar, [['c', dias(30), 'active', 'Pix recebido em 02/12']]);
   assert.equal(g.chamadas.recarregar, 1);
-  assert.match(content(g.render()), /Assinatura de Clima Certo ativa até \d{2}\/\d{2}\/\d{4}\./);
+  assert.match(content(g.render()), /Renovação registrada: Clima Certo ativa até \d{2}\/\d{2}\/\d{4}\./);
 });
 
 test('estender trial: parte do vencimento atual quando ainda vale', () => {
@@ -147,15 +228,15 @@ test('suspender pede confirmação e explica o efeito; suspensa vencida só volt
   await find(tree, 'button', 'Confirmar suspensão').props.onClick();
   assert.deepEqual(ativa.chamadas.status, [['a', 'suspensa']]);
 
-  // Inadimplente (já vencida): o painel orienta registrar o pagamento em vez de suspender.
+  // Inadimplente (já vencida): o painel orienta registrar a renovação em vez de suspender.
   const pendente = gerenciar(empresa('c', 'Clima Certo', 'pendente', dias(-3)));
-  assert.ok(content(pendente.render()).includes('já está bloqueada com o aviso “Pagamento pendente”. Para cobrar, registre o pagamento acima'));
+  assert.ok(content(pendente.render()).includes('já está bloqueada com o aviso “Pagamento pendente”. Para cobrar, registre a renovação acima'));
   assert.ok(!content(gerenciar(empresa('a', 'Ar Frio', 'ativa', dias(20))).render()).includes('já venceu'));
 
   const vencida = gerenciar(empresa('d', 'Doce Brisa', 'suspensa', dias(-10)));
   tree = vencida.render();
   assert.equal(find(tree, 'button', 'Reativar'), undefined);
-  assert.ok(content(tree).includes('Período vencido: para reativar, registre o pagamento ou a renovação acima'));
+  assert.ok(content(tree).includes('Período vencido: para reativar, registre a renovação acima'));
 
   const vigente = gerenciar(empresa('e', 'Eco Vento', 'cancelada', dias(30)));
   tree = vigente.render();
