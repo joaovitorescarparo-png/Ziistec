@@ -108,6 +108,15 @@
 
 - Production estática na Hostinger (`docs/engineering/HOSTINGER_STATIC_PRODUCTION.md`): `ziistec.com` e `www.ziistec.com` são hosts de Production por igualdade exata (mesmo Supabase). **Build sem `VERCEL_ENV` é `production-static`**, não "local": recebe a CSP de Production inteira na `<meta>` e um `.htaccess` gerado; a guarda `verify-dist-csp` (postbuild) reprova `dist/` sem a CSP do ambiente. Só o servidor de dev do Vite fica sem política. Fora da Vercel não existe `/api`: o PDF do orçamento na Hostinger vai pela Edge Function `quote-pdf` (porte de `api/quote-pdf.js`, PDF idêntico byte a byte por teste; alterou um, altere o outro).
 
+- Commercial Release V1.1 (`docs/engineering/COMMERCIAL_RELEASE_V1_1.md`):
+  - **Assinatura usa o dia de Brasília**, `zt_private.zt_business_today()` no banco e `hojeComercialISO` no app;
+    nunca `current_date` nem o dia do aparelho.
+  - **0119 está reservada** para o Cliente Zero. As migrations 0120–0122 recusam aplicar se ela mudar as funções ou a
+    policy que elas substituem.
+  - O proprietário só desfaz o cancelamento que ele mesmo fez (auditoria `subscription_canceled_by_owner`).
+  - **O `.htaccess` de Production na Hostinger foi ajustado à mão** (www e HSTS): publique pelo
+    `npm run package:hostinger`, que nunca leva `.htaccess`.
+
 ## Direção de produto aprovada
 
 - Histórico técnico deve evoluir para Cliente → Local → Ativos → Histórico de serviços.
