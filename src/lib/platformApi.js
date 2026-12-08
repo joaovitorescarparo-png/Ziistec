@@ -1,4 +1,6 @@
 import { supabase } from './supabase';
+import { statusEfetivoAssinatura } from './subscriptionDisplay';
+import { dataLocalISO } from './dates';
 
 const check=(r)=>{if(r?.error) throw r.error; return r?.data;};
 const statusFromDb={trial:'trial',active:'ativa',past_due:'pendente',suspended:'suspensa',canceled:'cancelada'};
@@ -29,10 +31,11 @@ export async function carregarPlataformaDB(){
     const u=uso.get(c.id)||null;
     return {
       id:c.id,nome:c.trade_name||c.name,responsavel:p?.full_name||c.owner_name||'',email:p?.email||c.email||'',telefone:p?.phone||c.phone||'',
-      criadaEm:(c.created_at||'').slice(0,10),ultimoAcesso:(u?.ultimo_acesso||p?.last_seen_at||'').slice(0,10)||null,usuarios:ms.length,
+      criadaEm:c.created_at?dataLocalISO(c.created_at):'',ultimoAcesso:(u?.ultimo_acesso||p?.last_seen_at)?dataLocalISO(u?.ultimo_acesso||p?.last_seen_at):null,usuarios:ms.length,
       proprietarios:ms.filter(m=>m.role==='owner').length,tecnicos:ms.filter(m=>m.role==='technician').length,
       uso:u?{pdfsHoje:Number(u.pdfs_hoje||0),pdfs30:Number(u.pdfs_30_dias||0),ia30:Number(u.ia_30_dias||0)}:null,
-      assinatura:s?{id:s.id,status:statusFromDb[s.status]||s.status,valor:Number(s.amount||0),plano:s.plan||'',inicio:s.current_period_start,fim:s.current_period_end}:null,
+      // Situação efetiva: vencida sem refresh aparece como pendente/teste encerrado (fora de Ativas e do MRR).
+      assinatura:s?{id:s.id,status:statusFromDb[statusEfetivoAssinatura(s.status,s.current_period_end)]||s.status,valor:Number(s.amount||0),plano:s.plan||'',inicio:s.current_period_start,fim:s.current_period_end}:null,
     };
   });
   return {empresas,auditoria:audit.data||[],usoDisponivel,usoMotivo:usoDisponivel?null:(funcaoAusente(usoResp.error)?'migration':'erro')};

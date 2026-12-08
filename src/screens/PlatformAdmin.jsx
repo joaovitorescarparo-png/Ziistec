@@ -9,7 +9,9 @@ const badge={trial:'bg-sky-50 text-sky-800',ativa:'bg-emerald-50 text-emerald-80
 const FILTROS=[['todas','Todas'],['ativa','Ativas'],['trial','Em trial'],['pendente','Pagamento pendente'],['suspensa','Suspensas e canceladas']];
 // Limites atuais das cotas (zt_consume_quote_pdf_quota / zt_consume_ai_quota), por usuário.
 const LIMITE_PDF_DIA=300;
-const ACOES={subscription_renewed:'Renovação ou pagamento',subscription_status_changed:'Status alterado',subscription_plan_changed:'Plano e valor'};
+const ACOES={subscription_renewed:'Renovação ou pagamento',subscription_status_changed:'Status alterado',subscription_plan_changed:'Plano e valor',beta_invite_created:'Convite criado',beta_invite_revoked:'Convite revogado'};
+// Status do banco no texto do painel (auditoria grava o valor cru).
+const rotuloDb=(st)=>label[{active:'ativa',trial:'trial',past_due:'pendente',suspended:'suspensa',canceled:'cancelada'}[st]]||st||'—';
 const campo='w-full rounded-lg bg-white ring-1 ring-slate-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-600';
 
 const isoLocal=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -32,9 +34,11 @@ function validade(fim){
 function resumoAuditoria(a){
   const antes=a.before_data||{}, depois=a.after_data||{};
   const motivo=depois.reason?` · motivo: ${depois.reason}`:'';
-  if(a.action==='subscription_renewed') return `${label[{active:'ativa',trial:'trial',past_due:'pendente',suspended:'suspensa',canceled:'cancelada'}[antes.status]]||antes.status||'—'} → ${depois.status==='active'?'Ativa':'Trial'}, vencimento ${dataBR(antes.current_period_end)} → ${dataBR(depois.current_period_end)}${motivo}`;
+  if(a.action==='subscription_renewed') return `${rotuloDb(antes.status)} → ${depois.status==='active'?'Ativa':'Trial'}, vencimento ${dataBR(antes.current_period_end)} → ${dataBR(depois.current_period_end)}${motivo}`;
   if(a.action==='subscription_plan_changed') return `${antes.plan||'—'} ${brl(antes.amount)} → ${depois.plan||'—'} ${brl(depois.amount)}${motivo}`;
-  if(a.action==='subscription_status_changed') return `${antes.status||'—'} → ${depois.status||'—'}`;
+  if(a.action==='subscription_status_changed') return `${rotuloDb(antes.status)} → ${rotuloDb(depois.status)}`;
+  if(a.action==='beta_invite_created') return `${depois.email||'—'} · válido até ${depois.expires_at?dataBR(isoLocal(new Date(depois.expires_at))):'—'}`;
+  if(a.action==='beta_invite_revoked') return antes.email||'';
   return '';
 }
 
@@ -129,7 +133,7 @@ export default function PlatformAdmin({ perfil, sair }){
             <div className="min-w-0">
               <p className="font-medium truncate">{e.nome}</p>
               <p className="text-sm text-slate-500 truncate">{e.responsavel||'Sem responsável'} · {e.email||'sem e-mail'}</p>
-              <p className="text-xs text-slate-400 mt-1">{plural(e.proprietarios,'proprietário','proprietários')} · {plural(e.tecnicos,'técnico','técnicos')} · desde {e.criadaEm||'—'}{e.ultimoAcesso?` · último acesso ${dataBR(e.ultimoAcesso)}`:''}</p>
+              <p className="text-xs text-slate-400 mt-1">{plural(e.proprietarios,'proprietário','proprietários')} · {plural(e.tecnicos,'técnico','técnicos')} · desde {dataBR(e.criadaEm)}{e.ultimoAcesso?` · último acesso ${dataBR(e.ultimoAcesso)}`:''}</p>
               {e.uso&&<p className="text-xs text-slate-400 mt-0.5">PDFs: {e.uso.pdfsHoje} nas últimas 24 h (limite {LIMITE_PDF_DIA}/dia por usuário) · {e.uso.pdfs30} em 30 dias · IA: {e.uso.ia30} em 30 dias</p>}
             </div>
             <div className="flex flex-col md:items-end gap-1.5">
@@ -142,7 +146,7 @@ export default function PlatformAdmin({ perfil, sair }){
         </div>;})}
       </div>
       </>}
-      <section className="mt-8"><h2 className="text-base font-semibold mb-3">Últimas intervenções administrativas</h2><div className="bg-white rounded-2xl ring-1 ring-slate-200/70 divide-y divide-slate-100">{dados.auditoria.length===0?<p className="p-5 text-sm text-slate-500">Nenhuma intervenção registrada.</p>:dados.auditoria.slice(0,15).map(a=><div key={a.id} className="px-5 py-3 text-sm"><p><span className="font-medium">{ACOES[a.action]||a.action}</span><span className="text-slate-500"> · {nomeEmpresa.get(a.company_id)||'empresa'} · {new Date(a.created_at).toLocaleString('pt-BR')}</span></p>{resumoAuditoria(a)&&<p className="text-xs text-slate-500 mt-0.5">{resumoAuditoria(a)}</p>}</div>)}</div></section>
+      <section className="mt-8"><h2 className="text-base font-semibold mb-3">Últimas intervenções administrativas</h2><div className="bg-white rounded-2xl ring-1 ring-slate-200/70 divide-y divide-slate-100">{dados.auditoria.length===0?<p className="p-5 text-sm text-slate-500">Nenhuma intervenção registrada.</p>:dados.auditoria.slice(0,15).map(a=><div key={a.id} className="px-5 py-3 text-sm"><p><span className="font-medium">{ACOES[a.action]||a.action}</span><span className="text-slate-500"> · {(a.company_id?nomeEmpresa.get(a.company_id)||'empresa':'Convites')} · {new Date(a.created_at).toLocaleString('pt-BR')}</span></p>{resumoAuditoria(a)&&<p className="text-xs text-slate-500 mt-0.5">{resumoAuditoria(a)}</p>}</div>)}</div></section>
     </main>
   </div>;
 }

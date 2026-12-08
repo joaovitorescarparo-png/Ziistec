@@ -24,6 +24,18 @@ export function diasRestantes(fim, hoje = hojeISO()) {
   return a == null || b == null ? null : Math.round((b - a) / 86400000);
 }
 
+/* Situação que o servidor já aplica. O banco só grava past_due/suspended quando alguém da empresa abre o app
+   (zt_refresh_subscription_status); até lá a linha continua trial/active, mas o gate de escrita
+   (assert_operational_write_allowed) já bloqueia pelo período vencido. Mesma regra do refresh, sem gravar nada. */
+export function statusEfetivoAssinatura(status, fim, hoje = hojeISO()) {
+  const s = statusAssinatura(status);
+  const dias = diasRestantes(fim, hoje);
+  if (dias == null || dias >= 0) return s;
+  if (s === "active") return "past_due";
+  if (s === "trial") return "suspended";
+  return s;
+}
+
 export const precoMensal = (valor) =>
   `R$ ${Number(valor || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mês`;
 
