@@ -115,8 +115,32 @@ assinatura. O caso foi reproduzido antes da correção e negado depois.
 - **Encurtamento por engano:** registrar uma nova renovação com o fim correto. As duas ficam na auditoria.
 - Não existe exclusão física em nenhum fluxo desta versão.
 
-## 6. Evidências (08/12/2026, Supabase isolado local; nada saiu para Staging ou Production)
+## 6. Evidências (07–08/12/2026, Supabase isolado local; nada saiu para Staging ou Production)
 
-Preenchidas na entrega final: `verify:v2`, cadeia SQL/RLS completa, integração com a Data API, homologação por API
-(MFA real com TOTP), virada da meia-noite de Brasília ao vivo, UI desktop/mobile, `security:audit`, build reproduzível,
-CodeQL do PR e checksum do pacote.
+| Gate | Resultado |
+|---|---|
+| `npm run verify:v2` | 904/904 |
+| Cadeia SQL/RLS completa (`run-sql-rls-ci.sh`) | OK: 52 regressões, concorrência e integração com a Data API |
+| Testes SQL/RLS da V1.1 | 0120 19/19, 0121 23/23, 0122 13/13 |
+| Rollback 0122 → 0121 → 0120 | impressões digitais voltam às de 0118 |
+| Homologação por API: PostgREST + GoTrue, MFA real (TOTP) | 83/83: regressão comercial 62 + V1.1 21 |
+| Virada da meia-noite de Brasília, ao vivo | 23:59:23 grava, gate aberto, `active`; 00:00:23 dá 42501, gate fechado, `past_due` |
+| UI E2E: desktop 1366 px + iPhone 13, Playwright | 24/24, sem erro de página e sem requisição externa |
+| `npm run security:audit` | sem HIGH/CRITICAL |
+| `npm run verify:reproducible-build` | PASS; o zip sai idêntico em dois builds |
+
+Na homologação por API, o B1 rodou às 23:15 de Brasília, quando o dia UTC já era o seguinte. Nesse horário:
+
+- renovação com fim no próprio dia aceita;
+- último dia de validade com escrita liberada;
+- trial no último dia ativo e suspenso no dia seguinte.
+
+Leitura feita em Staging e Production em 08/12/2026, só consulta:
+
+- as 8 impressões digitais e o texto de `p_subs_select` batem com o esperado pelas guardas;
+- portanto a 0120, a 0121 e a 0122 aplicariam sem conflito.
+
+O `.htaccess` gerado e a CSP da `<meta>` são idênticos aos do pacote em Production (`258c970`). O `.htaccess` manual
+do servidor continua compatível sem edição.
+
+**Não homologado:** o Cliente Zero sem vencimento, porque a 0119 não está disponível.
