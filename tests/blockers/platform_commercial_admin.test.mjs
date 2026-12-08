@@ -10,9 +10,8 @@ import * as dates from '../../src/lib/dates.js';
   O painel não lê dado de negócio das empresas.
 */
 
-const hoje = new Date();
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const dias = (n) => { const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + n); return iso(d); };
+// Dias contados do dia comercial (Brasília), o mesmo que o painel e o banco usam (0120).
+const dias = (n) => dates.addDiasISO(dates.hojeComercialISO(), n);
 const empresa = (id, nome, status, fim, extra = {}) => ({
   id, nome, responsavel: `Dono ${nome}`, email: `${id}@exemplo.invalid`, telefone: '', criadaEm: '2026-11-01', ultimoAcesso: '2026-12-01',
   usuarios: 2, proprietarios: 1, tecnicos: 1, uso: { pdfsHoje: 3, pdfs30: 40, ia30: 0 },
@@ -28,8 +27,9 @@ const BASE = [
 
 function painel({ dados = { empresas: BASE, auditoria: [], usoDisponivel: true, usoMotivo: null } } = {}) {
   const h = harness('src/screens/PlatformAdmin.jsx', {
-    '../lib/platformApi': { carregarPlataformaDB: async () => dados, mudarStatusPlataformaDB: async () => {}, renovarAssinaturaDB: async () => {}, definirPlanoDB: async () => {}, funcaoAusente: () => false },
+    '../lib/platformApi': { carregarPlataformaDB: async () => dados, mudarStatusPlataformaDB: async () => {}, renovarAssinaturaDB: async () => {}, definirPlanoDB: async () => {}, cancelarAssinaturaPlataformaDB: async () => {}, funcaoAusente: () => false },
     '../lib/supabase': { mensagemErro: (e) => String(e?.message || e) },
+    '../lib/dates': dates,
     './PlatformBetaInvites': { default: () => null },
   });
   return { render: () => h.render(h.exports.default, { perfil: { email: 'admin@exemplo.invalid' }, sair() {} }) };
@@ -76,7 +76,9 @@ test('auditoria legível: ação, empresa e resumo com motivo', async () => {
   const texto = content(p.render());
   assert.ok(texto.includes('Plano e valor') && texto.includes('Ar Frio'));
   assert.match(texto, /Profissional R\$\s?79,90 → Fundador R\$\s?49,90 · motivo: preço de fundador/);
-  assert.ok(texto.includes('Renovação ou pagamento') && texto.includes('Clima Certo'));
+  // A renovação registra período; não é rotulada como pagamento (V1.1).
+  assert.ok(texto.includes('Renovação registrada') && texto.includes('Clima Certo'));
+  assert.doesNotMatch(texto, /Renovação ou pagamento/);
   assert.match(texto, /Pagamento pendente → Ativa, vencimento 28\/11\/2026 → 31\/12\/2026 · motivo: Pix recebido/);
 });
 
@@ -113,6 +115,7 @@ test('painel: assinatura vencida que ninguém abriu sai de Ativas e do MRR e ent
   const h = harness('src/screens/PlatformAdmin.jsx', {
     '../lib/platformApi': { ...api, carregarPlataformaDB: async () => dados },
     '../lib/supabase': { mensagemErro: (e) => String(e?.message || e) },
+    '../lib/dates': dates,
     './PlatformBetaInvites': { default: () => null },
   });
   const render = () => h.render(h.exports.default, { perfil: { email: 'admin@exemplo.invalid' }, sair() {} });
@@ -121,7 +124,7 @@ test('painel: assinatura vencida que ninguém abriu sai de Ativas e do MRR e ent
   for (const [k, v] of [['Ativas', '2'], ['Pagamento pendente', '1'], ['Suspensas', '1']]) {
     assert.ok(nodes(tree).find((n) => n.type === 'div' && content(n) === `${k}${v}`), `${k}: ${v}`);
   }
-  const mrr = nodes(tree).find((n) => n.type === 'div' && content(n).startsWith('MRR ativo'));
+  const mrr = nodes(tree).find((n) => n.type === 'div' && content(n).startsWith('Receita mensal contratada'));
   assert.match(content(mrr), /R\$\s?159,80$/, 'MRR só das duas ativas dentro do período');
   find(tree, 'button', 'Pagamento pendente').props.onClick();
   tree = render();
@@ -156,16 +159,18 @@ test('datas do painel no fuso local: cadastro e último acesso não avançam um 
 
 // ------------------------------------------------------------------ gerenciar assinatura
 function gerenciar(emp, api = {}) {
-  const chamadas = { renovar: [], plano: [], status: [], recarregar: 0 };
+  const chamadas = { renovar: [], plano: [], status: [], cancelar: [], recarregar: 0 };
   const h = harness('src/screens/PlatformAdmin.jsx', {
     '../lib/platformApi': {
       carregarPlataformaDB: async () => ({ empresas: [], auditoria: [] }),
       renovarAssinaturaDB: async (...a) => { chamadas.renovar.push(a); if (api.renovar) return api.renovar(...a); },
       definirPlanoDB: async (...a) => { chamadas.plano.push(a); if (api.plano) return api.plano(...a); },
       mudarStatusPlataformaDB: async (...a) => { chamadas.status.push(a); },
+      cancelarAssinaturaPlataformaDB: async (...a) => { chamadas.cancelar.push(a); if (api.cancelar) return api.cancelar(...a); },
       funcaoAusente: (e) => e?.code === 'PGRST202',
     },
     '../lib/supabase': { mensagemErro: (e) => String(e?.message || e) },
+    '../lib/dates': dates,
     './PlatformBetaInvites': { default: () => null },
   });
   const props = { empresa: emp, aoSalvar: async () => { chamadas.recarregar += 1; } };
@@ -173,20 +178,20 @@ function gerenciar(emp, api = {}) {
 }
 const preencher = (tree, placeholder, valor) => nodes(tree).find((n) => n.type === 'input' && String(n.props.placeholder || '').startsWith(placeholder)).props.onChange({ target: { value: valor } });
 
-test('registrar pagamento: novo vencimento, situação ativa e motivo obrigatório; recarrega o painel', async () => {
+test('registrar renovação: novo vencimento, situação ativa e motivo obrigatório; recarrega o painel', async () => {
   const g = gerenciar(empresa('c', 'Clima Certo', 'pendente', dias(-3)));
   let tree = g.render();
   const salvar = () => nodes(tree).find((n) => n.type === 'button' && content(n) === 'Salvar renovação');
   assert.equal(salvar().props.disabled, true, 'sem motivo não salva');
   const dataPadrao = nodes(tree).find((n) => n.type === 'input' && n.props.type === 'date').props.value;
   assert.equal(dataPadrao, dias(30), 'vencida: novo período conta de hoje');
-  preencher(tree, 'Ex.: Pix recebido', 'Pix recebido em 02/12');
+  preencher(tree, 'Ex.: mensalidade', 'Pix recebido em 02/12');
   tree = g.render();
   nodes(tree).find((n) => n.type === 'form').props.onSubmit({ preventDefault() {} });
   await tick();
   assert.deepEqual(g.chamadas.renovar, [['c', dias(30), 'active', 'Pix recebido em 02/12']]);
   assert.equal(g.chamadas.recarregar, 1);
-  assert.match(content(g.render()), /Assinatura de Clima Certo ativa até \d{2}\/\d{2}\/\d{4}\./);
+  assert.match(content(g.render()), /Renovação registrada: Clima Certo ativa até \d{2}\/\d{2}\/\d{4}\./);
 });
 
 test('estender trial: parte do vencimento atual quando ainda vale', () => {
@@ -223,15 +228,15 @@ test('suspender pede confirmação e explica o efeito; suspensa vencida só volt
   await find(tree, 'button', 'Confirmar suspensão').props.onClick();
   assert.deepEqual(ativa.chamadas.status, [['a', 'suspensa']]);
 
-  // Inadimplente (já vencida): o painel orienta registrar o pagamento em vez de suspender.
+  // Inadimplente (já vencida): o painel orienta registrar a renovação em vez de suspender.
   const pendente = gerenciar(empresa('c', 'Clima Certo', 'pendente', dias(-3)));
-  assert.ok(content(pendente.render()).includes('já está bloqueada com o aviso “Pagamento pendente”. Para cobrar, registre o pagamento acima'));
+  assert.ok(content(pendente.render()).includes('já está bloqueada com o aviso “Pagamento pendente”. Para cobrar, registre a renovação acima'));
   assert.ok(!content(gerenciar(empresa('a', 'Ar Frio', 'ativa', dias(20))).render()).includes('já venceu'));
 
   const vencida = gerenciar(empresa('d', 'Doce Brisa', 'suspensa', dias(-10)));
   tree = vencida.render();
   assert.equal(find(tree, 'button', 'Reativar'), undefined);
-  assert.ok(content(tree).includes('Período vencido: para reativar, registre o pagamento ou a renovação acima'));
+  assert.ok(content(tree).includes('Período vencido: para reativar, registre a renovação acima'));
 
   const vigente = gerenciar(empresa('e', 'Eco Vento', 'cancelada', dias(30)));
   tree = vigente.render();

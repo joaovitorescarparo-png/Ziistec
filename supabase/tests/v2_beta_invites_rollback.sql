@@ -343,7 +343,7 @@ begin
     and exists(select 1 from jsonb_array_elements(v_rows) r where r->>'id'=t.invite_r::text and r->>'status'='revoked')
     and exists(select 1 from jsonb_array_elements(v_rows) r where r->>'id'=t.invite_a::text and r->>'status'='used'
       and r->>'company_id'=t.company_a::text and r->>'company_name'='Empresa Beta A' and r->>'subscription_status'='trial'
-      and r->>'period_start'=current_date::text and r->>'period_end'=(current_date+14)::text),
+      and r->>'period_start'=(now() at time zone 'America/Sao_Paulo')::date::text and r->>'period_end'=((now() at time zone 'America/Sao_Paulo')::date+14)::text),
     left(v_rows::text,600));
   perform pg_temp.record_result('15_falha_nao_consome_convite',
     pg_temp.call('company_f_trial_used')->>'error'='42501' and coalesce(pg_temp.call('company_f_trial_used')->>'hint','')=''
@@ -353,7 +353,7 @@ begin
   perform pg_temp.record_result('16_convite_valido_cria_trial_profissional',
     t.company_a is not null
     and (select count(*) from public.company_members m where m.company_id=t.company_a and m.user_id=pg_temp.uid('a') and m.role='owner' and m.status='active')=1
-    and pg_temp.call('sub_a_created') = jsonb_build_object('status','trial','plan','Profissional','amount',79.90,'start',current_date,'end',current_date+14)
+    and pg_temp.call('sub_a_created') = jsonb_build_object('status','trial','plan','Profissional','amount',79.90,'start',(now() at time zone 'America/Sao_Paulo')::date,'end',(now() at time zone 'America/Sao_Paulo')::date+14)
     and pg_temp.call('onboarding_a_created') = '{"trial_consumed":true}'::jsonb,
     pg_temp.call('sub_a_created')::text||' / '||coalesce(pg_temp.call('onboarding_a_created')::text,'sem snapshot'));
   perform pg_temp.record_result('17_convite_marcado_usado',

@@ -25,6 +25,19 @@ const limparCachesDaEmpresa = () => {
   } catch { /* armazenamento indisponível */ }
 };
 
+/* Assinatura da empresa ativa (0122): situação e período para qualquer membro; plano e valor só para o
+   proprietário. Banco ainda sem a RPC (frontend publicado antes da migration) usa a leitura direta de antes. */
+const rpcAusente = (e) => ["PGRST202", "42883"].includes(String(e?.code || ""))
+  || /Could not find the function|does not exist/i.test(String(e?.message || ""));
+export async function carregarAssinatura(companyId) {
+  const { data, error } = await supabase.rpc("zt_company_subscription", { p_company: companyId });
+  if (!error) return data || null;
+  if (!rpcAusente(error)) throw error;
+  const direto = await supabase.from("subscriptions").select("*").eq("company_id", companyId).maybeSingle();
+  if (direto.error) throw direto.error;
+  return direto.data || null;
+}
+
 /* Fonte de verdade da sessão é o Supabase Auth.
    Papel e empresa vêm de company_members — nunca de constante local. */
 export function useSessao() {
@@ -81,10 +94,7 @@ export function useSessao() {
     const { error: refreshError } = await supabase.rpc("zt_refresh_subscription_status", { p_company: alvo });
     if (refreshError) throw refreshError;
 
-    const { data: sub, error: e3 } = await supabase
-      .from("subscriptions").select("*")
-      .eq("company_id", alvo).maybeSingle();
-    if (e3) throw e3;
+    const sub = await carregarAssinatura(alvo);
 
     if (persistir) localStorage.setItem("ziistec_empresa_id", alvo);
     /* React 18 agrupa estes updates; nunca expõe papel de um tenant com dados de outro. */

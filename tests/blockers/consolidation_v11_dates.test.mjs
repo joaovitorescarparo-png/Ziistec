@@ -172,7 +172,7 @@ test('B3: nenhuma leitura do relógio fica congelada na carga do módulo (varred
     const locais = new Set(['iso']);
     for (const n of ast.program.body) {
       if (n.type === 'ImportDeclaration' && /dates(\.js)?$/.test(n.source.value)) {
-        for (const s of n.specifiers) if (s.imported && ['hojeISO', 'dataLocalISO'].includes(s.imported.name)) locais.add(s.local.name);
+        for (const s of n.specifiers) if (s.imported && ['hojeISO', 'hojeComercialISO', 'dataLocalISO'].includes(s.imported.name)) locais.add(s.local.name);
       }
     }
     const visita = (node) => {

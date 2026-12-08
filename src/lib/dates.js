@@ -19,6 +19,21 @@ export function hojeISO(agora = new Date()) {
   return dataLocalISO(agora);
 }
 
+/** Dia comercial: calendário de Brasília, qualquer que seja o fuso do aparelho. É o mesmo dia que o banco usa nas
+ * regras de assinatura (zt_business_today, 0120): o último dia de validade vale inteiro até a meia-noite de Brasília.
+ * Sem suporte a fuso no Intl, cai no dia do aparelho. */
+export function hojeComercialISO(agora = new Date()) {
+  const d = agora instanceof Date ? agora : new Date(agora);
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    const partes = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+    const p = Object.fromEntries(partes.map((x) => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day}`;
+  } catch {
+    return dataLocalISO(d);
+  }
+}
+
 const meioDiaLocal = (base) => {
   if (!/^\d{4}-\d{2}-\d{2}/.test(String(base || ''))) return null;
   const d = new Date(`${String(base).slice(0, 10)}T12:00:00`);

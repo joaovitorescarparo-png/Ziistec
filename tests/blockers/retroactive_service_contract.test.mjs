@@ -112,9 +112,12 @@ test('a camada de dados chama a RPC oficial e nunca manda a empresa no corpo', (
     'nada de INSERT bruto fora do fluxo oficial');
 });
 
-test('a 0117 acrescenta só a RPC e não redefine o fluxo normal; depois dela só a 0118 (administração comercial)', () => {
+test('a 0117 acrescenta só a RPC e não redefine o fluxo normal; depois dela só a administração comercial (0118, 0120–0122)', () => {
   const migrations = readdirSync(path.join(root, 'supabase')).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
-  assert.deepEqual(migrations.slice(-2), ['0117_retroactive_service_registration.sql', '0118_platform_commercial_admin.sql']);
+  // 0119 fica reservada ao Cliente Zero (Ziis Manager); 0120–0122 são as regras de assinatura da V1.1.
+  assert.deepEqual(migrations.slice(migrations.indexOf('0117_retroactive_service_registration.sql')),
+    ['0117_retroactive_service_registration.sql', '0118_platform_commercial_admin.sql', '0120_subscription_business_calendar.sql',
+      '0121_subscription_admin_controls.sql', '0122_subscription_member_projection.sql']);
   assert.equal(migrations.filter((f) => f.startsWith('0117')).length, 1, 'número não reaproveitado');
   const sql = semComentariosSql(migration);
   assert.equal((sql.match(/create or replace function/g) || []).length, 1,
