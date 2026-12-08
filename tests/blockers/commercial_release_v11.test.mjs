@@ -43,7 +43,7 @@ test('B1: hojeComercialISO é o dia de Brasília em qualquer fuso do aparelho (2
 test('B1: tela do proprietário, painel e situação efetiva usam o dia comercial por padrão', () => {
   const sub = read('src/lib/subscriptionDisplay.js');
   for (const fn of ['diasRestantes(fim', 'statusEfetivoAssinatura(status, fim', 'resumoAssinatura(assinatura']) {
-    assert.match(sub, new RegExp(`export function ${fn.replace(/[()]/g, '\\$&')}[^)]*hoje = hojeComercialISO\\(\\)\\)`), fn);
+    assert.match(sub, new RegExp(`export function ${fn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^)]*hoje = hojeComercialISO\\(\\)\\)`), fn);
   }
   assert.equal(display.hojeISO, dates.hojeISO, 'hojeISO continua sendo uma implementação só');
   assert.match(read('src/lib/platformApi.js'), /statusEfetivoAssinatura\(s\.status,s\.current_period_end,hojeComercialISO\(\)\)/);
